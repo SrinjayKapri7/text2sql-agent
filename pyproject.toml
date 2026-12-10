@@ -6,11 +6,19 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "faker>=40.69.0",
+    "fastapi>=0.167.0",
     "psycopg[binary]>=3.3.10",
+    "pydantic-settings>=2.16.4",
     "python-dotenv>=1.2.4",
+    "uvicorn[standard]>=0.56.0",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "pytest>=9.2.0",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
