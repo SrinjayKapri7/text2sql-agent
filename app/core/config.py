@@ -18,22 +18,32 @@ class Settings(BaseSettings):
 
     openai_api_key: SecretStr
     openai_model: str = "gpt-4o-mini"
+    postgres_audit_user: str
+    postgres_audit_password: SecretStr
 
     @property
     def api_key_list(self) -> list[str]:
         return [k.strip() for k in self.api_keys.get_secret_value().split(",") if k.strip()]
 
-    @property
-    def ro_conninfo(self) -> str:
-        """Connection string for agent_ro. Contains the password: never log it."""
+    def _conninfo(self, user: str, password: SecretStr) -> str:
         return make_conninfo(
             host=self.postgres_host,
             port=self.postgres_port,
             dbname=self.postgres_db,
-            user=self.postgres_readonly_user,
-            password=self.postgres_readonly_password.get_secret_value(),
+            user=user,
+            password=password.get_secret_value(),
             application_name="text2sql-agent",
         )
+
+    @property
+    def ro_conninfo(self) -> str:
+        """agent_ro connection string. Contains the password: never log it."""
+        return self._conninfo(self.postgres_readonly_user, self.postgres_readonly_password)
+
+    @property
+    def audit_conninfo(self) -> str:
+        """audit_writer connection string. Contains the password: never log it."""
+        return self._conninfo(self.postgres_audit_user, self.postgres_audit_password)
 
 
 @lru_cache
