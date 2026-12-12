@@ -26,3 +26,4 @@ dev = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = ["llm: calls the real OpenAI API (costs a little)"]
