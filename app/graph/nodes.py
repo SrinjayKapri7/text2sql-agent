@@ -30,3 +30,16 @@ def generate_sql(state: AgentState) -> dict:
     if not sql:
         return {"error": "This question can't be answered from the available data."}
     return {"sql": sql}
+
+
+from app.graph.schema import allowed_tables
+from app.graph.validator import SQLValidationError, validate_sql
+
+
+def validate(state: AgentState) -> dict:
+    if state.get("error"):
+        return {}                      # generate already failed → nothing to check
+    try:
+        return {"sql": validate_sql(state["sql"], allowed_tables())}
+    except SQLValidationError as e:
+        return {"error": str(e), "sql": ""}
