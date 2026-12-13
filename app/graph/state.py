@@ -1,8 +1,9 @@
-from typing import TypedDict
-
+from typing import Any, TypedDict
 
 class AgentState(TypedDict, total=False):
-    """Data passed between LangGraph nodes."""
-    question: str   # user's question
-    sql: str        # SQL from generate node
-    error: str      # set by a node when something fails
+    question: str
+    user_id: str
+    sql: str
+    error: str | None
+    columns: list[str]
+    rows: list[tuple[Any, ...]]
