@@ -13,13 +13,13 @@ def ask(q: str) -> dict:
 def test_count_orders():
     out = ask("How many orders are there?")
     assert "count" in out["sql"].lower()
-    _, rows = run_query(out["sql"])
+    _, rows = run_query(out["sql"], user_id="e2e")
     assert rows[0][0] > 0
 
 
 def test_top_categories_runs():
     out = ask("Top 5 product categories by total revenue")
-    cols, rows = run_query(out["sql"])
+    cols, rows = run_query(out["sql"], user_id="e2e")
     assert 0 < len(rows) <= 5
 
 

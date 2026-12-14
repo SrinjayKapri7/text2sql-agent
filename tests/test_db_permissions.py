@@ -23,6 +23,7 @@ def ro_conn():
 
 
 def test_can_read_views(ro_conn):
+    ro_conn.execute("SELECT set_config('app.user_id', 'admin_all', false)")
     assert ro_conn.execute("SELECT count(*) FROM customers").fetchone()[0] == 99441
 
 

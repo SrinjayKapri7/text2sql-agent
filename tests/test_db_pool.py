@@ -22,7 +22,7 @@ def test_runs_as_agent_ro():
 
 
 def test_search_path_is_analytics():
-    _, rows = run_query("SELECT count(*) FROM orders")
+    _, rows = run_query("SELECT count(*) FROM orders", user_id="admin_all")
     assert rows[0][0] > 0
 
 

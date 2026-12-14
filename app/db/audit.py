@@ -37,7 +37,7 @@ def run_logged(sql: str, *, question: str | None, user_id: str | None) -> tuple[
     """Run SQL as agent_ro and write an audit row for it. No audit row → no result."""
     start = time.perf_counter()
     try:
-        cols, rows = run_query(sql)
+        cols, rows = run_query(sql, user_id=user_id)
     except Exception as e:
         log_query(user_id=user_id, question=question, sql=sql, status="error",
                   duration_ms=_ms(start), error=f"{type(e).__name__}: {e}"[:500])

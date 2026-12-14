@@ -26,10 +26,14 @@ def close_pool() -> None:
         _pool = None
 
 
-def run_query(sql: str) -> tuple[list[str], list[tuple]]:
-    """Run one SQL statement as agent_ro. Returns (column names, rows)."""
-    with get_pool().connection() as conn:
+def run_query(sql: str, user_id: str | None = None) -> tuple[list[str], list[tuple]]:
+    """Run one SQL statement as agent_ro, for app user `user_id` (RLS filters rows).
+    No user_id → views return 0 rows (fail closed)."""
+    with get_pool().connection() as conn:          # one transaction
         with conn.cursor() as cur:
+            if user_id is not None:
+                # is_local=true → only for this transaction, then it's gone
+                cur.execute("SELECT set_config('app.user_id', %s, true)", (user_id,))
             cur.execute(sql)
             if cur.description is None:
                 return [], []
