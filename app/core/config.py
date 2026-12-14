@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     postgres_audit_user: str
     postgres_audit_password: SecretStr
+    openai_embedding_model: str = "text-embedding-3-small"
 
     @property
     def api_key_list(self) -> list[str]:
