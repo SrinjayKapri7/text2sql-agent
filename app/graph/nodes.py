@@ -10,7 +10,7 @@ from app.graph.prompts import SYSTEM_PROMPT
 from app.graph.schema import get_schema_text, allowed_tables
 from app.graph.state import AgentState
 from app.graph.validator import SQLValidationError, validate_sql
-
+from app.graph.retriever import get_relevant_schema
 
 class SQLOutput(BaseModel):
     sql: str = Field(description="A single PostgreSQL SELECT query")
@@ -27,7 +27,8 @@ def _llm():
 
 
 def generate_sql(state: AgentState) -> dict:
-    system = SYSTEM_PROMPT.format(schema=get_schema_text())
+    schema = get_relevant_schema(state["question"]) or get_schema_text()   # fallback: full schema
+    system = SYSTEM_PROMPT.format(schema=schema)
     user = f"<question>{state['question']}</question>"
     out: SQLOutput = _llm().invoke([("system", system), ("human", user)])
     return {"sql": out.sql, "error": None}
