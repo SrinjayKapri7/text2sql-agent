@@ -7,3 +7,4 @@ class AgentState(TypedDict, total=False):
     error: str | None
     columns: list[str]
     rows: list[tuple[Any, ...]]
+    tables: list[str]          # tables chosen by the picker

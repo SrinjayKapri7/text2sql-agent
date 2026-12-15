@@ -47,15 +47,25 @@ def retrieve_tables(question: str, k: int = TOP_K) -> list[str]:
     return tables
 
 
-def get_relevant_schema(question: str) -> str:
-    """Schema text for the prompt: only the retrieved tables, with descriptions."""
-    tables = retrieve_tables(question)
+def _docs(tables: list[str]) -> dict[tuple[str, str], str]:
     with get_pool().connection() as conn:
         rows = conn.execute(DOCS_SQL, (tables,)).fetchall()
+    return {(t, c): text for t, c, text in rows}
 
-    desc = {(t, c): text for t, c, text in rows}
-    types = _load()                       # {"orders": ["order_id text", ...]}
 
+def table_cards(tables: list[str]) -> str:
+    """Short list for the picker: table description + column names."""
+    desc, types = _docs(tables), _load()
+    return "\n".join(
+        f"- {t}: {desc.get((t, ''), '')} | columns: "
+        + ", ".join(ct.split(' ', 1)[0] for ct in types[t])
+        for t in tables
+    )
+
+
+def schema_for_tables(tables: list[str]) -> str:
+    """Full schema text for generate_sql: columns, types, descriptions."""
+    desc, types = _docs(tables), _load()
     lines: list[str] = []
     for t in tables:
         lines.append(f"{t}: {desc.get((t, ''), '')}")
@@ -64,3 +74,7 @@ def get_relevant_schema(question: str) -> str:
             note = desc.get((t, col), "")
             lines.append(f"  - {col_type}" + (f"  -- {note}" if note else ""))
     return "\n".join(lines)
+
+
+def get_relevant_schema(question: str) -> str:
+    return schema_for_tables(retrieve_tables(question))

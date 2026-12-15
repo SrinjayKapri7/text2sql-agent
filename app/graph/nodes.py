@@ -11,6 +11,8 @@ from app.graph.schema import get_schema_text, allowed_tables
 from app.graph.state import AgentState
 from app.graph.validator import SQLValidationError, validate_sql
 from app.graph.retriever import get_relevant_schema
+from app.graph.prompts import SYSTEM_PROMPT, PICKER_PROMPT
+from app.graph.retriever import retrieve_tables, table_cards, schema_for_tables
 
 class SQLOutput(BaseModel):
     sql: str = Field(description="A single PostgreSQL SELECT query")
@@ -27,7 +29,8 @@ def _llm():
 
 
 def generate_sql(state: AgentState) -> dict:
-    schema = get_relevant_schema(state["question"]) or get_schema_text()   # fallback: full schema
+    tables = state.get("tables")
+    schema = schema_for_tables(tables) if tables else get_schema_text()
     system = SYSTEM_PROMPT.format(schema=schema)
     user = f"<question>{state['question']}</question>"
     out: SQLOutput = _llm().invoke([("system", system), ("human", user)])
@@ -59,3 +62,27 @@ def run(state: AgentState) -> dict:
     except Exception as e:             # run_logged already wrote the 'error' row
         return {"error": f"query failed: {e}"}
     return {"columns": cols, "rows": rows}
+
+
+class TablePick(BaseModel):
+    tables: list[str] = Field(description="Table names needed for the question")
+
+
+@lru_cache
+def _picker():
+    s = get_settings()
+    return ChatOpenAI(
+        model=s.openai_model, api_key=s.openai_api_key, temperature=0,
+    ).with_structured_output(TablePick)
+
+
+def pick_tables(state: AgentState) -> dict:
+    candidates = retrieve_tables(state["question"])
+    system = PICKER_PROMPT.format(cards=table_cards(candidates))
+    user = f"<question>{state['question']}</question>"
+    out: TablePick = _picker().invoke([("system", system), ("human", user)])
+
+    picked = [t for t in out.tables if t in candidates]      # safety: only candidates
+    if len(picked) >= 2 and "orders" not in picked and "orders" in candidates:
+        picked.append("orders")                               # bridge table
+    return {"tables": picked or candidates}                   # fallback: all candidates
