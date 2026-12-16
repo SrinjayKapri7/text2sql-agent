@@ -19,6 +19,9 @@ class SQLOutput(BaseModel):
     sql: str = Field(description="A single PostgreSQL SELECT query")
 
 
+MAX_ATTEMPTS = 3   # 1 first try + 2 retries
+
+
 @lru_cache
 def _llm():
     s = get_settings()
@@ -34,9 +37,17 @@ def generate_sql(state: AgentState) -> dict:
     schema = schema_for_tables(tables) if tables else get_schema_text()
     examples = get_examples(state["question"])
     system = SYSTEM_PROMPT.format(schema=schema, examples=examples)
+
     user = f"<question>{state['question']}</question>"
+    if state.get("failed_sql") and state.get("error"):          # this is a retry
+        user += (
+            "\n\nYour previous SQL failed. Fix it and return a corrected query."
+            f"\n<previous_sql>{state['failed_sql']}</previous_sql>"
+            f"\n<error>{state['error']}</error>"
+        )
+
     out: SQLOutput = _llm().invoke([("system", system), ("human", user)])
-    return {"sql": out.sql, "error": None}
+    return {"sql": out.sql, "error": None, "attempts": state.get("attempts", 0) + 1}
 
 
 def validate(state: AgentState) -> dict:
@@ -50,7 +61,7 @@ def validate(state: AgentState) -> dict:
             status="blocked",
             error=str(e),
         )
-        return {"error": str(e), "sql": ""}
+        return {"error": str(e), "sql": "", "failed_sql": state["sql"]}
     return {"sql": safe_sql, "error": None}
 
 
@@ -62,7 +73,7 @@ def run(state: AgentState) -> dict:
             user_id=state.get("user_id", "anonymous"),
         )
     except Exception as e:             # run_logged already wrote the 'error' row
-        return {"error": f"query failed: {e}"}
+        return {"error": f"query failed: {e}", "failed_sql": state["sql"]}
     return {"columns": cols, "rows": rows}
 
 
@@ -101,3 +112,7 @@ def input_guard(state: AgentState) -> dict:
         )
         return {"error": f"blocked: {reason}"}
     return {"error": None}
+
+def should_retry(state: AgentState) -> bool:
+    """Retry only real SQL mistakes, and at most MAX_ATTEMPTS generations in total."""
+    return bool(state.get("failed_sql")) and state.get("attempts", 0) < MAX_ATTEMPTS

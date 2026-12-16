@@ -8,3 +8,5 @@ class AgentState(TypedDict, total=False):
     columns: list[str]
     rows: list[tuple[Any, ...]]
     tables: list[str]          # tables chosen by the picker
+    attempts: int              # how many times generate ran
+    failed_sql: str            # last SQL that failed (shown to the LLM on retry)
