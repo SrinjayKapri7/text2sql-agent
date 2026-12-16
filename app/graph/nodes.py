@@ -13,6 +13,7 @@ from app.graph.validator import SQLValidationError, validate_sql
 from app.graph.retriever import get_relevant_schema
 from app.graph.prompts import SYSTEM_PROMPT, PICKER_PROMPT
 from app.graph.retriever import retrieve_tables, table_cards, schema_for_tables
+from app.graph.guardrails import check_input
 
 class SQLOutput(BaseModel):
     sql: str = Field(description="A single PostgreSQL SELECT query")
@@ -86,3 +87,16 @@ def pick_tables(state: AgentState) -> dict:
     if len(picked) >= 2 and "orders" not in picked and "orders" in candidates:
         picked.append("orders")                               # bridge table
     return {"tables": picked or candidates}                   # fallback: all candidates
+
+def input_guard(state: AgentState) -> dict:
+    reason = check_input(state["question"])
+    if reason:
+        log_query(
+            user_id=state.get("user_id", "anonymous"),
+            question=state["question"],
+            sql="",
+            status="blocked",
+            error=f"input guardrail: {reason}",
+        )
+        return {"error": f"blocked: {reason}"}
+    return {"error": None}
