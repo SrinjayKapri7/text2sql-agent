@@ -12,7 +12,7 @@ from app.graph.state import AgentState
 from app.graph.validator import SQLValidationError, validate_sql
 from app.graph.retriever import get_relevant_schema
 from app.graph.prompts import SYSTEM_PROMPT, PICKER_PROMPT
-from app.graph.retriever import retrieve_tables, table_cards, schema_for_tables
+from app.graph.retriever import retrieve_tables, table_cards, schema_for_tables, get_examples
 from app.graph.guardrails import check_input
 
 class SQLOutput(BaseModel):
@@ -32,7 +32,8 @@ def _llm():
 def generate_sql(state: AgentState) -> dict:
     tables = state.get("tables")
     schema = schema_for_tables(tables) if tables else get_schema_text()
-    system = SYSTEM_PROMPT.format(schema=schema)
+    examples = get_examples(state["question"])
+    system = SYSTEM_PROMPT.format(schema=schema, examples=examples)
     user = f"<question>{state['question']}</question>"
     out: SQLOutput = _llm().invoke([("system", system), ("human", user)])
     return {"sql": out.sql, "error": None}

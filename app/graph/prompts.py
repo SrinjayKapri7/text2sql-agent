@@ -3,6 +3,9 @@ SYSTEM_PROMPT = """You are a PostgreSQL expert. Write ONE read-only query that a
 Tables and columns you may use (nothing else exists):
 {schema}
 
+Examples of correct queries for similar questions (vetted):
+{examples}
+
 Joins:
 - orders.customer_id = customers.customer_id
 - order_items.order_id = orders.order_id

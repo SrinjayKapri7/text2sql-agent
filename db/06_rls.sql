@@ -28,23 +28,21 @@ ALTER VIEW analytics.order_reviews  OWNER TO analytics_owner;
 ALTER VIEW analytics.products       OWNER TO analytics_owner;
 ALTER VIEW analytics.sellers        OWNER TO analytics_owner;
 
--- 3. "May the current user see this state?"
+-- 3. The current user's allowed states, as an array: {SP} or {*}
 --    SECURITY DEFINER: runs as admin, so callers don't need access to auth.user_regions
-CREATE OR REPLACE FUNCTION auth.can_see_state(s text) RETURNS boolean
+CREATE OR REPLACE FUNCTION auth.my_states() RETURNS text[]
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog
 AS $$
-    SELECT EXISTS (
-        SELECT 1 FROM auth.user_regions r
-        WHERE r.user_id = current_setting('app.user_id', true)
-          AND (r.state = '*' OR r.state = s)
-    )
+    SELECT coalesce(array_agg(r.state), '{}')
+    FROM auth.user_regions r
+    WHERE r.user_id = current_setting('app.user_id', true)
 $$;
-REVOKE ALL ON FUNCTION auth.can_see_state(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION auth.my_states() FROM PUBLIC;
 GRANT USAGE ON SCHEMA auth TO :"ro_user";
-GRANT EXECUTE ON FUNCTION auth.can_see_state(text) TO analytics_owner, :"ro_user";
+GRANT EXECUTE ON FUNCTION auth.my_states() TO analytics_owner, :"ro_user";
 
--- 4. Policies: customers by state; everything else follows its order
+-- 4. Policies. (SELECT auth.my_states()) runs ONCE per query, not once per row → fast.
 ALTER TABLE raw.customers      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE raw.orders         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE raw.order_items    ENABLE ROW LEVEL SECURITY;
@@ -53,7 +51,10 @@ ALTER TABLE raw.order_reviews  ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS by_region ON raw.customers;
 CREATE POLICY by_region ON raw.customers FOR SELECT TO analytics_owner
-    USING (auth.can_see_state(customer_state));
+    USING (
+        '*' = ANY ((SELECT auth.my_states())::text[])
+        OR customer_state::text = ANY ((SELECT auth.my_states())::text[])
+    );
 
 DROP POLICY IF EXISTS by_region ON raw.orders;
 CREATE POLICY by_region ON raw.orders FOR SELECT TO analytics_owner
@@ -70,3 +71,6 @@ CREATE POLICY by_region ON raw.order_payments FOR SELECT TO analytics_owner
 DROP POLICY IF EXISTS by_region ON raw.order_reviews;
 CREATE POLICY by_region ON raw.order_reviews FOR SELECT TO analytics_owner
     USING (EXISTS (SELECT 1 FROM raw.orders o WHERE o.order_id = order_reviews.order_id));
+
+-- 5. The old per-row function is no longer used
+DROP FUNCTION IF EXISTS auth.can_see_state(text);

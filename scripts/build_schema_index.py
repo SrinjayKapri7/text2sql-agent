@@ -14,6 +14,8 @@ from pgvector.psycopg import register_vector
 from app.core.config import get_settings
 from app.graph.schema_docs import DOCS
 
+from app.graph.fewshot_examples import EXAMPLES
+
 ROOT = Path(__file__).resolve().parents[1]
 
 UPSERT = """
@@ -21,6 +23,12 @@ INSERT INTO rag.schema_docs (table_name, column_name, content, embedding)
 VALUES (%s, %s, %s, %s)
 ON CONFLICT (table_name, column_name)
 DO UPDATE SET content = EXCLUDED.content, embedding = EXCLUDED.embedding
+"""
+
+FEWSHOT_UPSERT = """
+INSERT INTO rag.fewshot (question, sql, embedding)
+VALUES (%s, %s, %s)
+ON CONFLICT (question) DO UPDATE SET sql = EXCLUDED.sql, embedding = EXCLUDED.embedding
 """
 
 
@@ -64,8 +72,17 @@ def main() -> None:
                         "DELETE FROM rag.schema_docs WHERE table_name=%s AND column_name=%s",
                         (t, c),
                     )
+            
+            # ---- few-shot examples ----
+            ex_vectors = embedder.embed_documents([q for q, _ in EXAMPLES])
+            for (q, sql), vec in zip(EXAMPLES, ex_vectors):
+                cur.execute(FEWSHOT_UPSERT, (q, sql, np.array(vec)))
+            cur.execute(
+                "DELETE FROM rag.fewshot WHERE NOT (question = ANY(%s))",
+                ([q for q, _ in EXAMPLES],),
+            )
 
-    print(f"Indexed {len(DOCS)} schema docs.")
+    print(f"Indexed {len(DOCS)} schema docs and {len(EXAMPLES)} few-shot examples.")
 
 
 if __name__ == "__main__":

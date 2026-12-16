@@ -23,6 +23,13 @@ WHERE table_name = ANY(%s)
 ORDER BY table_name, column_name
 """
 
+FEWSHOT_SQL = """
+SELECT question, sql
+FROM rag.fewshot
+ORDER BY embedding OPERATOR(public.<=>) %s::public.vector
+LIMIT %s
+"""
+
 
 @lru_cache
 def _embedder() -> OpenAIEmbeddings:
@@ -32,7 +39,7 @@ def _embedder() -> OpenAIEmbeddings:
 
 def retrieve_tables(question: str, k: int = TOP_K) -> list[str]:
     """Tables whose descriptions are closest to the question."""
-    vec = _embedder().embed_query(question)
+    vec = embed_query(question)
     with get_pool().connection() as conn:
         rows = conn.execute(SEARCH_SQL, (str(vec), k)).fetchall()
 
@@ -78,3 +85,14 @@ def schema_for_tables(tables: list[str]) -> str:
 
 def get_relevant_schema(question: str) -> str:
     return schema_for_tables(retrieve_tables(question))
+
+@lru_cache(maxsize=256)
+def embed_query(question: str) -> list[float]:
+    return _embedder().embed_query(question)
+
+
+def get_examples(question: str, k: int = 3) -> str:
+    """Top-k vetted examples closest to the question, formatted for the prompt."""
+    with get_pool().connection() as conn:
+        rows = conn.execute(FEWSHOT_SQL, (str(embed_query(question)), k)).fetchall()
+    return "\n\n".join(f"Q: {q}\nSQL: {sql}" for q, sql in rows)
