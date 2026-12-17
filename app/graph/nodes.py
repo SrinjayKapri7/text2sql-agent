@@ -16,6 +16,7 @@ from app.graph.retriever import retrieve_tables, table_cards, schema_for_tables,
 from app.graph.guardrails import check_input
 from app.graph.joins import connect_tables
 from app.graph.output_guard import scan_output
+from app.graph.router import OFF_TOPIC_MESSAGE, classify, model_for
 
 class SQLOutput(BaseModel):
     sql: str = Field(description="A single PostgreSQL SELECT query")
@@ -25,10 +26,11 @@ MAX_ATTEMPTS = 3   # 1 first try + 2 retries
 
 
 @lru_cache
-def _llm():
+def _llm(model: str):
+    """One cached client per model name (cheap model for easy, strong model for hard)."""
     s = get_settings()
     return ChatOpenAI(
-        model=s.openai_model,
+        model=model,
         api_key=s.openai_api_key,
         temperature=0,
     ).with_structured_output(SQLOutput)
@@ -48,7 +50,8 @@ def generate_sql(state: AgentState) -> dict:
             f"\n<error>{state['error']}</error>"
         )
 
-    out: SQLOutput = _llm().invoke([("system", system), ("human", user)])
+    model = state.get("model") or get_settings().openai_model
+    out: SQLOutput = _llm(model).invoke([("system", system), ("human", user)])
     return {"sql": out.sql, "error": None, "attempts": state.get("attempts", 0) + 1}
 
 
@@ -115,6 +118,20 @@ def input_guard(state: AgentState) -> dict:
         )
         return {"error": f"blocked: {reason}"}
     return {"error": None}
+
+def route_question(state: AgentState) -> dict:
+    decision = classify(state["question"])
+    if decision.route == "off_topic":
+        log_query(
+            user_id=state.get("user_id", "anonymous"),
+            question=state["question"],
+            sql="",
+            status="off_topic",
+            error=f"router: {decision.reason}",
+        )
+        return {"route": "off_topic", "error": OFF_TOPIC_MESSAGE}
+    return {"route": decision.route, "model": model_for(decision.route), "error": None}
+
 
 def should_retry(state: AgentState) -> bool:
     """Retry only real SQL mistakes, and at most MAX_ATTEMPTS generations in total."""

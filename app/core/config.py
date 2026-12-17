@@ -17,7 +17,8 @@ class Settings(BaseSettings):
     api_keys: SecretStr  # comma-separated list of valid keys
 
     openai_api_key: SecretStr
-    openai_model: str = "gpt-4o-mini"
+    openai_model: str = "gpt-4o-mini"          # cheap model: router, picker, guard, easy SQL
+    openai_model_hard: str = "gpt-4.1"         # stronger model: hard SQL only
     postgres_audit_user: str
     postgres_audit_password: SecretStr
     openai_embedding_model: str = "text-embedding-3-small"

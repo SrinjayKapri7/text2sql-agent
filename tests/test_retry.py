@@ -38,7 +38,7 @@ class FakeLLM:
 
 def test_retry_prompt_includes_previous_sql_and_error(monkeypatch):
     fake = FakeLLM()
-    monkeypatch.setattr(nodes, "_llm", lambda: fake)
+    monkeypatch.setattr(nodes, "_llm", lambda model: fake)
     monkeypatch.setattr(nodes, "get_examples", lambda q: "")
 
     out = generate_sql({
