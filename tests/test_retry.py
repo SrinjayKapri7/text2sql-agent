@@ -6,7 +6,7 @@ from app.graph.nodes import MAX_ATTEMPTS, SQLOutput, generate_sql
 # ---- routing decisions ----
 def test_ok_goes_to_run_then_end():
     assert after_validate({"error": None}) == "run"
-    assert after_run({"error": None}) == "__end__"
+    assert after_run({"error": None}) == "output_guard"
 
 
 def test_bad_sql_is_retried():

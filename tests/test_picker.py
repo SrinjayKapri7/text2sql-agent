@@ -22,6 +22,6 @@ def test_picker_category_revenue():
     assert "customers" not in t
 
 
-def test_picker_only_returns_candidates():
-    q = "Average review score per month"
-    assert picked(q) <= set(retrieve_tables(q))
+def test_picker_only_returns_real_views():
+    from app.graph.schema import allowed_tables
+    assert picked("Average review score per month") <= allowed_tables()

@@ -14,6 +14,8 @@ from app.graph.retriever import get_relevant_schema
 from app.graph.prompts import SYSTEM_PROMPT, PICKER_PROMPT
 from app.graph.retriever import retrieve_tables, table_cards, schema_for_tables, get_examples
 from app.graph.guardrails import check_input
+from app.graph.joins import connect_tables
+from app.graph.output_guard import scan_output
 
 class SQLOutput(BaseModel):
     sql: str = Field(description="A single PostgreSQL SELECT query")
@@ -90,15 +92,16 @@ def _picker():
 
 
 def pick_tables(state: AgentState) -> dict:
+    # 1. retrieve: broad candidates from pgvector (recall)
     candidates = retrieve_tables(state["question"])
+    # 2. filter: LLM keeps only the tables the question needs (precision)
     system = PICKER_PROMPT.format(cards=table_cards(candidates))
     user = f"<question>{state['question']}</question>"
     out: TablePick = _picker().invoke([("system", system), ("human", user)])
-
-    picked = [t for t in out.tables if t in candidates]      # safety: only candidates
-    if len(picked) >= 2 and "orders" not in picked and "orders" in candidates:
-        picked.append("orders")                               # bridge table
-    return {"tables": picked or candidates}                   # fallback: all candidates
+    # 3. safety: only names that were in the candidates
+    picked = [t for t in out.tables if t in candidates]
+    # 4. bridges: add every middle table needed to join them; fallback = all candidates
+    return {"tables": connect_tables(picked) if picked else candidates}
 
 def input_guard(state: AgentState) -> dict:
     reason = check_input(state["question"])
@@ -116,3 +119,16 @@ def input_guard(state: AgentState) -> dict:
 def should_retry(state: AgentState) -> bool:
     """Retry only real SQL mistakes, and at most MAX_ATTEMPTS generations in total."""
     return bool(state.get("failed_sql")) and state.get("attempts", 0) < MAX_ATTEMPTS
+
+def output_guard(state: AgentState) -> dict:
+    cols, rows, report = scan_output(state.get("columns", []), state.get("rows", []))
+    if report["redactions"] or report["dropped_columns"]:
+        log_query(
+            user_id=state.get("user_id", "anonymous"),
+            question=state["question"],
+            sql=state.get("sql", ""),
+            status="redacted",
+            row_count=len(rows),
+            error=f"output guardrail: {report}",
+        )
+    return {"columns": cols, "rows": rows, "output_report": report}

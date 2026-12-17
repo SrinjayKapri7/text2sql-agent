@@ -3,7 +3,7 @@ from functools import lru_cache
 from langgraph.graph import END, START, StateGraph
 
 from app.graph.nodes import (
-    generate_sql, input_guard, pick_tables, run, should_retry, validate,
+    generate_sql, input_guard, output_guard, pick_tables, run, should_retry, validate,
 )
 from app.graph.state import AgentState
 
@@ -16,7 +16,7 @@ def after_validate(s: AgentState):
 
 def after_run(s: AgentState):
     if not s.get("error"):
-        return END
+        return "output_guard"
     return "generate" if should_retry(s) else END
 
 
@@ -28,6 +28,7 @@ def build_graph():
     g.add_node("generate", generate_sql)
     g.add_node("validate", validate)
     g.add_node("run", run)
+    g.add_node("output_guard", output_guard)
 
     g.add_edge(START, "input_guard")
     g.add_conditional_edges("input_guard", lambda s: END if s.get("error") else "pick_tables")
@@ -35,4 +36,5 @@ def build_graph():
     g.add_edge("generate", "validate")
     g.add_conditional_edges("validate", after_validate)
     g.add_conditional_edges("run", after_run)
+    g.add_edge("output_guard", END)
     return g.compile()
