@@ -33,7 +33,24 @@ def normalize(rows, ordered: bool) -> list[tuple]:
 
 
 def results_match(gold_rows, agent_rows, ordered: bool) -> bool:
-    return normalize(gold_rows, ordered) == normalize(agent_rows, ordered)
+    if len(gold_rows) != len(agent_rows):
+        return False
+    if not gold_rows:
+        return True
+    # every gold column must be in the agent's result; extra agent columns are allowed
+    agent_cols = [[_norm_value(v) for v in col] for col in zip(*agent_rows)]
+    keep: list[int] = []
+    for gold_col in zip(*gold_rows):
+        g = [_norm_value(v) for v in gold_col]
+        for k, a in enumerate(agent_cols):
+            same = a == g if ordered else sorted(a, key=repr) == sorted(g, key=repr)
+            if k not in keep and same:
+                keep.append(k)
+                break
+        else:
+            return False                     # a gold column is missing
+    projected = [tuple(row[k] for k in keep) for row in agent_rows]
+    return normalize(gold_rows, ordered) == normalize(projected, ordered)
 
 
 def run_one(graph, q: dict) -> dict:

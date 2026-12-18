@@ -40,3 +40,24 @@ def test_orders_follow_customer_region():
 def test_llm_sql_cannot_switch_user():
     with pytest.raises(SQLValidationError):
         validate_sql("SELECT set_config('app.user_id', 'admin_all', false)", allowed_tables())
+
+
+
+CHILD_TABLES = ["orders", "order_items", "order_payments", "order_reviews"]
+
+
+@pytest.mark.parametrize("table", CHILD_TABLES)
+@pytest.mark.parametrize("user_id", [None, "unknown_user"])
+def test_child_tables_fail_closed(table, user_id):
+    assert count(f"SELECT count(*) FROM {table}", user_id) == 0
+
+
+@pytest.mark.parametrize("table", CHILD_TABLES)
+def test_child_tables_follow_region(table):
+    sp = count(f"SELECT count(*) FROM {table}", "sp_manager")
+    all_ = count(f"SELECT count(*) FROM {table}", "admin_all")
+    assert 0 < sp < all_
+
+
+def test_agent_role_has_jit_off():
+    assert run_query("SHOW jit")[1][0][0] == "off"

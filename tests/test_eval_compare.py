@@ -33,8 +33,26 @@ def test_extra_row_fails():
     assert not results_match([("SP", 1)], [("SP", 1), ("RJ", 1)], ordered=False)
 
 
-def test_extra_column_fails():
-    assert not results_match([("SP", 1)], [("SP", 1, 99)], ordered=False)
+def test_extra_column_is_allowed():
+    # agent adds seller_state next to the gold columns → still the right answer
+    gold = [("s1", 2033), ("s2", 1987)]
+    agent = [("s1", "SP", 2033), ("s2", "PR", 1987)]
+    assert results_match(gold, agent, ordered=True)
+
+
+def test_extra_column_with_rows_in_other_order():
+    gold = [("a", 1), ("b", 2)]
+    agent = [(2, "b", "x"), (1, "a", "y")]
+    assert results_match(gold, agent, ordered=False)
+
+
+def test_missing_column_fails():
+    assert not results_match([("SP", 1849)], [("SP",)], ordered=False)
+
+
+def test_mixed_up_rows_fail():
+    # same values per column, but paired wrongly across rows
+    assert not results_match([("a", 1), ("b", 2)], [("a", 2), ("b", 1)], ordered=False)
 
 
 def test_dates_match():

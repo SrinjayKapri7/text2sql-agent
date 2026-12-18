@@ -56,21 +56,34 @@ CREATE POLICY by_region ON raw.customers FOR SELECT TO analytics_owner
         OR customer_state::text = ANY ((SELECT auth.my_states())::text[])
     );
 
+-- Child tables: '*' users skip the EXISTS chain (fast path, see 11); others follow customers.
 DROP POLICY IF EXISTS by_region ON raw.orders;
 CREATE POLICY by_region ON raw.orders FOR SELECT TO analytics_owner
-    USING (EXISTS (SELECT 1 FROM raw.customers c WHERE c.customer_id = orders.customer_id));
+    USING (
+        '*' = ANY ((SELECT auth.my_states())::text[])
+        OR EXISTS (SELECT 1 FROM raw.customers c WHERE c.customer_id = orders.customer_id)
+    );
 
 DROP POLICY IF EXISTS by_region ON raw.order_items;
 CREATE POLICY by_region ON raw.order_items FOR SELECT TO analytics_owner
-    USING (EXISTS (SELECT 1 FROM raw.orders o WHERE o.order_id = order_items.order_id));
+    USING (
+        '*' = ANY ((SELECT auth.my_states())::text[])
+        OR EXISTS (SELECT 1 FROM raw.orders o WHERE o.order_id = order_items.order_id)
+    );
 
 DROP POLICY IF EXISTS by_region ON raw.order_payments;
 CREATE POLICY by_region ON raw.order_payments FOR SELECT TO analytics_owner
-    USING (EXISTS (SELECT 1 FROM raw.orders o WHERE o.order_id = order_payments.order_id));
+    USING (
+        '*' = ANY ((SELECT auth.my_states())::text[])
+        OR EXISTS (SELECT 1 FROM raw.orders o WHERE o.order_id = order_payments.order_id)
+    );
 
 DROP POLICY IF EXISTS by_region ON raw.order_reviews;
 CREATE POLICY by_region ON raw.order_reviews FOR SELECT TO analytics_owner
-    USING (EXISTS (SELECT 1 FROM raw.orders o WHERE o.order_id = order_reviews.order_id));
+    USING (
+        '*' = ANY ((SELECT auth.my_states())::text[])
+        OR EXISTS (SELECT 1 FROM raw.orders o WHERE o.order_id = order_reviews.order_id)
+    );
 
 -- 5. The old per-row function is no longer used
 DROP FUNCTION IF EXISTS auth.can_see_state(text);
