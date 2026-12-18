@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS auth.user_regions (
     PRIMARY KEY (user_id, state)
 );
 INSERT INTO auth.user_regions VALUES
-    ('admin_all', '*'), ('sp_manager', 'SP'), ('rj_manager', 'RJ'), ('e2e', '*')
+    ('admin_all', '*'), ('sp_manager', 'SP'), ('rj_manager', 'RJ'), ('e2e', '*'), ('eval', '*')
 ON CONFLICT DO NOTHING;
 
 -- 2. Non-superuser owner for the views, so RLS applies to them

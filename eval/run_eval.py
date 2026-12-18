@@ -1,0 +1,106 @@
+"""Execution accuracy: every eval question goes through the agent; its result is compared
+with the gold SQL's result. We compare VALUES, not SQL text and not column names."""
+import argparse
+import datetime as dt
+import json
+import time
+from decimal import Decimal
+from pathlib import Path
+
+from app.db.pool import run_query
+from app.graph.graph import build_graph
+
+EVAL_FILE = Path(__file__).parent / "eval_set.json"
+RESULTS_DIR = Path(__file__).parent / "results"
+USER_ID = "eval"                     # app user that sees all states (db/10_eval_user.sql)
+
+
+def _norm_value(v):
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float, Decimal)):
+        return round(float(v), 2)    # 4.0864 and ROUND(..., 2) = 4.09 both → 4.09
+    if isinstance(v, (dt.datetime, dt.date)):
+        return v.isoformat()
+    return v
+
+
+def normalize(rows, ordered: bool) -> list[tuple]:
+    # sort values inside each row → column order doesn't matter (state, n) == (n, state)
+    out = [tuple(sorted((_norm_value(v) for v in row), key=repr)) for row in rows]
+    # row order matters only for "top N" / ordered questions
+    return out if ordered else sorted(out, key=repr)
+
+
+def results_match(gold_rows, agent_rows, ordered: bool) -> bool:
+    return normalize(gold_rows, ordered) == normalize(agent_rows, ordered)
+
+
+def run_one(graph, q: dict) -> dict:
+    _, gold_rows = run_query(q["gold_sql"], user_id=USER_ID)
+    start = time.perf_counter()
+    try:
+        out = graph.invoke({"question": q["question"], "user_id": USER_ID})
+    except Exception as e:           # e.g. OpenAI timeout: count as a fail, keep going
+        out = {"error": f"{type(e).__name__}: {e}"}
+    error = out.get("error")
+    passed = not error and results_match(gold_rows, out.get("rows", []), q["ordered"])
+    return {
+        "id": q["id"], "question": q["question"], "difficulty": q["difficulty"],
+        "passed": passed, "route": out.get("route"), "attempts": out.get("attempts", 0),
+        "sql": out.get("sql", ""), "error": error,
+        "seconds": round(time.perf_counter() - start, 1),
+    }
+
+
+def summarize(results: list[dict]) -> dict:
+    def acc(rs):
+        return round(100 * sum(r["passed"] for r in rs) / len(rs), 1) if rs else 0.0
+
+    easy = [r for r in results if r["difficulty"] == "easy"]
+    hard = [r for r in results if r["difficulty"] == "hard"]
+    return {
+        "total": len(results),
+        "passed": sum(r["passed"] for r in results),
+        "accuracy_pct": acc(results),
+        "easy_accuracy_pct": acc(easy),
+        "hard_accuracy_pct": acc(hard),
+        "routed_hard": sum(r["route"] == "hard" for r in results),
+        "router_agrees_with_label": sum(
+            (r["route"] == "hard") == (r["difficulty"] == "hard") for r in results),
+        "questions_with_retry": sum(r["attempts"] > 1 for r in results),
+        "avg_seconds": round(sum(r["seconds"] for r in results) / len(results), 1),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ids", type=int, nargs="*", help="run only these question ids")
+    args = parser.parse_args()
+
+    questions = json.loads(EVAL_FILE.read_text())
+    if args.ids:
+        questions = [q for q in questions if q["id"] in args.ids]
+
+    graph = build_graph()
+    results = []
+    for q in questions:
+        r = run_one(graph, q)
+        results.append(r)
+        print(f"{r['id']:>2} {'PASS' if r['passed'] else 'FAIL'} {r['difficulty']:<4} "
+              f"route={r['route']} attempts={r['attempts']} {r['seconds']}s")
+
+    summary = summarize(results)
+    print("\n" + json.dumps(summary, indent=2))
+    for r in results:
+        if not r["passed"]:
+            print(f"\nFAIL {r['id']}: {r['question']}\n  sql:   {r['sql']}\n  error: {r['error']}")
+
+    RESULTS_DIR.mkdir(exist_ok=True)
+    out_file = RESULTS_DIR / f"{dt.datetime.now():%Y%m%d-%H%M}.json"
+    out_file.write_text(json.dumps({"summary": summary, "results": results}, indent=2, default=str))
+    print(f"\nSaved: {out_file}")
+
+
+if __name__ == "__main__":
+    main()
