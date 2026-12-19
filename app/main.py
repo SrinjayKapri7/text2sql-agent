@@ -1,14 +1,29 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
+from app.api.query import router as query_router
 from app.api.routes import protected, public
 from app.core.config import get_settings
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    from app.graph.schema import allowed_tables
+    allowed_tables()          # warm the schema cache (also fails fast if the DB is down)
+    yield
+    from app.db.audit import close_audit_pool
+    from app.db.pool import close_pool
+    close_pool()              # close DB connections cleanly on shutdown
+    close_audit_pool()
+
+
 def create_app() -> FastAPI:
     get_settings()  # fail fast if .env is missing something
-    app = FastAPI(title="text2sql-agent", version="0.1.0")
+    app = FastAPI(title="text2sql-agent", version="0.1.0", lifespan=lifespan)
     app.include_router(public)
     app.include_router(protected)
+    app.include_router(query_router)
     return app
 
 

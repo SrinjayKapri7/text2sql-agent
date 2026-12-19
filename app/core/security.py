@@ -18,3 +18,11 @@ def require_api_key(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Invalid or missing API key",
     )
+
+
+def current_user(
+    key: str = Depends(require_api_key),
+    settings: Settings = Depends(get_settings),
+) -> str | None:
+    """The app user behind the API key (RLS uses it). The user never chooses it."""
+    return settings.api_key_users[key]

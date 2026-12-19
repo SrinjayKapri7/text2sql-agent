@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     postgres_db: str
     postgres_readonly_user: str
     postgres_readonly_password: SecretStr
-    api_keys: SecretStr  # comma-separated list of valid keys
+    api_keys: SecretStr  # comma-separated "key:user_id" pairs, e.g. "k1:admin_all,k2:sp_manager"
 
     openai_api_key: SecretStr
     openai_model: str = "gpt-4o-mini"          # cheap model: router, picker, guard, easy SQL
@@ -24,8 +24,18 @@ class Settings(BaseSettings):
     openai_embedding_model: str = "text-embedding-3-small"
 
     @property
+    def api_key_users(self) -> dict[str, str | None]:
+        """key → app user_id. A key without ':user_id' maps to None → RLS shows 0 rows."""
+        out: dict[str, str | None] = {}
+        for item in self.api_keys.get_secret_value().split(","):
+            key, _, user = item.strip().partition(":")
+            if key:
+                out[key] = user.strip() or None
+        return out
+
+    @property
     def api_key_list(self) -> list[str]:
-        return [k.strip() for k in self.api_keys.get_secret_value().split(",") if k.strip()]
+        return list(self.api_key_users)
 
     def _conninfo(self, user: str, password: SecretStr) -> str:
         return make_conninfo(
