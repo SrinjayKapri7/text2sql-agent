@@ -1,7 +1,7 @@
 from functools import lru_cache
 
 from psycopg.conninfo import make_conninfo
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,23 @@ class Settings(BaseSettings):
     postgres_audit_user: str
     postgres_audit_password: SecretStr
     openai_embedding_model: str = "text-embedding-3-small"
+
+    # web UI login (Google → Next.js → signed JWT → this API)
+    auth_jwt_secret: SecretStr                 # shared with the Next.js server only, 32+ chars
+    admin_emails: str = ""                     # comma-separated; first login → admin_all, others → demo
+    postgres_auth_user: str = "auth_writer"
+    postgres_auth_password: SecretStr
+
+    @field_validator("auth_jwt_secret")
+    @classmethod
+    def _secret_long_enough(cls, v: SecretStr) -> SecretStr:
+        if len(v.get_secret_value()) < 32:
+            raise ValueError("AUTH_JWT_SECRET must be at least 32 characters")
+        return v
+
+    @property
+    def admin_email_set(self) -> set[str]:
+        return {e.strip().lower() for e in self.admin_emails.split(",") if e.strip()}
 
     @property
     def api_key_users(self) -> dict[str, str | None]:
@@ -56,6 +73,11 @@ class Settings(BaseSettings):
     def audit_conninfo(self) -> str:
         """audit_writer connection string. Contains the password: never log it."""
         return self._conninfo(self.postgres_audit_user, self.postgres_audit_password)
+
+    @property
+    def auth_conninfo(self) -> str:
+        """auth_writer connection string. Contains the password: never log it."""
+        return self._conninfo(self.postgres_auth_user, self.postgres_auth_password)
 
 
 @lru_cache

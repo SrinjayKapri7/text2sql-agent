@@ -158,6 +158,7 @@ def test_key_without_user_maps_to_none():
     s = Settings(_env_file=None, postgres_db="d", postgres_readonly_user="u",
                  postgres_readonly_password="p", postgres_audit_user="a",
                  postgres_audit_password="p", openai_api_key="k",
+                 postgres_auth_password="p", auth_jwt_secret="s" * 32,
                  api_keys="k1:sp_manager, k2 ,k3:admin_all")
     assert s.api_key_users == {"k1": "sp_manager", "k2": None, "k3": "admin_all"}
     assert s.api_key_list == ["k1", "k2", "k3"]

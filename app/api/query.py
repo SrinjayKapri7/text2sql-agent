@@ -7,11 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
-
-from app.core.security import current_user, require_api_key
+from app.core.security import current_user
 
 log = logging.getLogger(__name__)
-router = APIRouter(prefix="/v1", dependencies=[Depends(require_api_key)])
+router = APIRouter(prefix="/v1", dependencies=[Depends(current_user)])
 
 STEP_LABELS = {
     "input_guard": "Checking the question",

@@ -14,8 +14,10 @@ async def lifespan(app: FastAPI):
     yield
     from app.db.audit import close_audit_pool
     from app.db.pool import close_pool
+    from app.db.users import close_auth_pool
     close_pool()              # close DB connections cleanly on shutdown
     close_audit_pool()
+    close_auth_pool()
 
 
 def create_app() -> FastAPI:
