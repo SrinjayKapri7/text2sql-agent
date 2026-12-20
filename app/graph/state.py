@@ -13,3 +13,8 @@ class AgentState(TypedDict, total=False):
     route: str                 # router decision: easy | hard | off_topic
     model: str                 # LLM model chosen for generate_sql
     output_report: dict[str, Any]   # what the output guardrail changed
+    raw_question: str          # what the user typed (question = standalone version after memory)
+    conversation_id: str | None     # from the UI; None → no chat memory
+    use_cache: bool            # True only for API calls (eval / red-team run without the cache)
+    cache_hit: bool
+    cache_scope: str           # hash of the user's allowed states

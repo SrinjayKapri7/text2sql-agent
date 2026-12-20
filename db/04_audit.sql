@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS audit.query_log (
     user_id     text,
     question    text,
     sql         text NOT NULL,
-    status      text NOT NULL CHECK (status IN ('ok', 'error', 'blocked', 'redacted', 'off_topic')),
+    status      text NOT NULL CHECK (status IN ('ok', 'error', 'blocked', 'redacted', 'off_topic', 'cached')),
     row_count   integer,
     duration_ms integer,
     error       text

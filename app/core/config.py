@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     postgres_auth_user: str = "auth_writer"
     postgres_auth_password: SecretStr
 
+    # Redis: per-user chat memory + semantic cache (scoped by access level)
+    redis_url: SecretStr                       # redis://:password@host:6379/0 — password required
+    memory_turns: int = 5                      # last N turns used to understand follow-ups
+    memory_ttl_s: int = 2 * 60 * 60            # a conversation is forgotten after 2 h idle
+    cache_ttl_s: int = 60 * 60                 # cached answers live 1 h (data may change)
+    cache_min_similarity: float = 0.95         # cosine similarity needed for a cache hit
+    cache_max_entries: int = 200               # per access scope; oldest dropped first
+
     @field_validator("auth_jwt_secret")
     @classmethod
     def _secret_long_enough(cls, v: SecretStr) -> SecretStr:

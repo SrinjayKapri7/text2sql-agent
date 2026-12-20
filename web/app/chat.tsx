@@ -21,6 +21,8 @@ type Result =
       attempts: number;
       truncated: boolean;
       redactions: number;
+      understood_as: string | null;   // follow-up rewritten with chat memory
+      cached: boolean;                // served from the semantic cache
     }
   | { status: "blocked" | "off_topic" | "failed" | "error"; message: string };
 type Turn = { id: number; question: string; steps: Step[]; result?: Result };
@@ -45,6 +47,8 @@ export function Chat({ name }: { name: string }) {
   const [busy, setBusy] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const nextId = useRef(1);
+  // one id per chat: the backend keys chat memory by (your user, this id)
+  const [conversationId, setConversationId] = useState(() => crypto.randomUUID());
 
   useEffect(() => {
     fetch("/api/me")
@@ -72,7 +76,7 @@ export function Chat({ name }: { name: string }) {
       const r = await fetch("/api/query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: q }),
+        body: JSON.stringify({ question: q, conversation_id: conversationId }),
       });
       if (r.status === 401) {
         router.push("/login");
@@ -96,6 +100,12 @@ export function Chat({ name }: { name: string }) {
     }
   }
 
+  function newChat() {
+    if (busy) return;
+    setTurns([]);
+    setConversationId(crypto.randomUUID());     // fresh memory
+  }
+
   async function signOut() {
     await authClient.signOut();
     router.push("/login");
@@ -112,9 +122,18 @@ export function Chat({ name }: { name: string }) {
             {me && <> · {accessText(me)}</>}
           </p>
         </div>
-        <button onClick={signOut} className="text-sm text-zinc-600 hover:text-zinc-900">
-          Sign out
-        </button>
+        <div className="flex items-center gap-4">
+          <button
+            onClick={newChat}
+            disabled={busy || turns.length === 0}
+            className="text-sm text-zinc-600 hover:text-zinc-900 disabled:opacity-40"
+          >
+            New chat
+          </button>
+          <button onClick={signOut} className="text-sm text-zinc-600 hover:text-zinc-900">
+            Sign out
+          </button>
+        </div>
       </header>
 
       <main className="flex-1 space-y-6 overflow-y-auto px-4 py-6">
@@ -208,6 +227,7 @@ function ResultView({ r }: { r: Extract<Result, { status: "ok" }> }) {
     <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-zinc-500">
+          {r.cached && "Saved answer · "}
           {r.rows.length} row{r.rows.length === 1 ? "" : "s"}
           {r.truncated && " (capped at 100)"}
           {r.redactions > 0 && ` · ${r.redactions} value(s) hidden for privacy`}
@@ -231,6 +251,12 @@ function ResultView({ r }: { r: Extract<Result, { status: "ok" }> }) {
           </div>
         )}
       </div>
+
+      {r.understood_as && (
+        <p className="text-xs text-zinc-600">
+          Understood as: <span className="italic">{r.understood_as}</span>
+        </p>
+      )}
 
       {r.rows.length === 0 && <p className="text-sm text-zinc-600">No rows matched.</p>}
 

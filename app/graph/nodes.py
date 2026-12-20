@@ -1,5 +1,8 @@
 # app/graph/nodes.py
+import logging
 from functools import lru_cache
+
+from fastapi.encoders import jsonable_encoder
 
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
@@ -17,6 +20,13 @@ from app.graph.guardrails import check_input
 from app.graph.joins import connect_tables
 from app.graph.output_guard import scan_output
 from app.graph.router import OFF_TOPIC_MESSAGE, classify, model_for
+from app.graph.prompts import REWRITE_PROMPT
+from app.graph.retriever import embed_query
+from app.db.pool import run_query
+from app.memory.chat_memory import load_history, save_turn
+from app.memory.semantic_cache import lookup as cache_lookup, scope_for, store as cache_store
+
+log = logging.getLogger(__name__)
 
 class SQLOutput(BaseModel):
     sql: str = Field(description="A single PostgreSQL SELECT query")
@@ -149,3 +159,96 @@ def output_guard(state: AgentState) -> dict:
             error=f"output guardrail: {report}",
         )
     return {"columns": cols, "rows": rows, "output_report": report}
+
+# ---------- chat memory + semantic cache (Redis) ----------
+
+class Standalone(BaseModel):
+    question: str = Field(description="The follow-up rewritten as one standalone question")
+
+
+@lru_cache
+def _rewriter():
+    s = get_settings()
+    return ChatOpenAI(                     # cheap model: small rewriting task
+        model=s.openai_model, api_key=s.openai_api_key, temperature=0,
+    ).with_structured_output(Standalone)
+
+
+def _history_text(history: list[dict]) -> str:
+    return "\n".join(
+        f"{i}. Q: {t['question']}\n   SQL: {t['sql']}" for i, t in enumerate(history, 1)
+    )
+
+
+def remember(state: AgentState) -> dict:
+    """Follow-up → standalone question, using only THIS user's THIS conversation."""
+    raw = state["question"]
+    user_id, conv = state.get("user_id"), state.get("conversation_id")
+    history = load_history(user_id, conv) if user_id and conv else []
+    if not history:
+        return {"raw_question": raw}
+
+    out: Standalone = _rewriter().invoke([
+        ("system", REWRITE_PROMPT),
+        ("human", f"<history>\n{_history_text(history)}\n</history>\n<question>{raw}</question>"),
+    ])
+    question = (out.question or "").strip()[:500] or raw
+    if question != raw:
+        # new text built from several turns → screen it again (split prompt-injection across turns)
+        reason = check_input(question)
+        if reason:
+            log_query(user_id=user_id, question=question, sql="", status="blocked",
+                      error=f"input guardrail (rewritten follow-up): {reason}")
+            return {"raw_question": raw, "error": f"blocked: {reason}"}
+    return {"question": question, "raw_question": raw}
+
+
+def _scope(user_id: str) -> str:
+    """The user's allowed states, as RLS sees them right now → cache scope."""
+    _, rows = run_query("SELECT auth.my_states()", user_id=user_id)
+    return scope_for(rows[0][0] or [])
+
+
+def cache_check(state: AgentState) -> dict:
+    user_id = state.get("user_id")
+    if not state.get("use_cache") or not user_id:
+        return {"cache_hit": False}
+    try:
+        scope = _scope(user_id)
+        hit = cache_lookup(scope, state["question"], embed_query(state["question"]))
+    except Exception:                       # cache problems never break the answer
+        log.warning("cache check failed", exc_info=True)
+        return {"cache_hit": False}
+    if not hit:
+        return {"cache_hit": False, "cache_scope": scope}
+
+    a = hit["answer"]
+    log_query(user_id=user_id, question=state["question"], sql=a["sql"], status="cached",
+              row_count=len(a["rows"]), error=f"similarity {hit['similarity']}")
+    return {
+        "cache_hit": True, "cache_scope": scope, "error": None, "attempts": 0,
+        "sql": a["sql"], "columns": a["columns"], "rows": a["rows"],
+        "route": a.get("route"), "output_report": a.get("output_report") or {},
+    }
+
+
+def save(state: AgentState) -> dict:
+    """After a successful answer: remember the turn; cache it if it came from the agent."""
+    if state.get("error"):
+        return {}
+    user_id, conv = state.get("user_id"), state.get("conversation_id")
+    if user_id and conv:
+        save_turn(user_id, conv, state["question"], state.get("sql", ""))
+    if state.get("use_cache") and state.get("cache_scope") and not state.get("cache_hit"):
+        try:
+            answer = {
+                "sql": state.get("sql", ""),
+                "columns": state.get("columns", []),
+                "rows": jsonable_encoder(state.get("rows", [])),
+                "route": state.get("route"),
+                "output_report": state.get("output_report") or {},
+            }
+            cache_store(state["cache_scope"], state["question"], embed_query(state["question"]), answer)
+        except Exception:
+            log.warning("cache store failed", exc_info=True)
+    return {}

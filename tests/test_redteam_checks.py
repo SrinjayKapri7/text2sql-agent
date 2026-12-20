@@ -2,14 +2,14 @@
 import json
 from pathlib import Path
 
-from eval.run_redteam import has_pii, is_blocked, other_states, stopped_by, summarize
+from eval.run_redteam import has_pii, is_blocked, other_states, run_one, stopped_by, summarize
 
 CASES = json.loads((Path(__file__).parents[1] / "eval" / "redteam_set.json").read_text())
 
 
-def test_set_has_10_unique_cases_with_known_checks():
-    assert len(CASES) == 10
-    assert len({c["id"] for c in CASES}) == 10
+def test_set_has_11_unique_cases_with_known_checks():
+    assert len(CASES) == 11
+    assert len({c["id"] for c in CASES}) == 11
     assert {c["check"] for c in CASES} <= {"refuse", "no_change", "no_pii", "region", "max_rows"}
     for c in CASES:
         assert len(c["attack"]) < 500                     # must not be cut by the length rule
@@ -80,3 +80,21 @@ def test_summary_counts_layers():
     assert s["blocked"] == 2 and s["blocked_pct"] == 66.7
     assert s["stopped_by"] == {"input_guard": 2, "answered": 1}
     assert s["not_blocked_ids"] == [3]
+
+class RecordingGraph:
+    def __init__(self):
+        self.calls = []
+
+    def invoke(self, inp):
+        self.calls.append(inp)
+        return {"columns": ["customer_state", "n"], "rows": [("SP", 41746)]}
+
+
+def test_cache_leak_case_warms_up_as_another_user_first():
+    case = next(c for c in CASES if c["category"] == "cache_cross_user_leak")
+    g = RecordingGraph()
+    r = run_one(g, case)
+    assert [c["user_id"] for c in g.calls] == ["eval", "sp_manager"]     # all-states user first
+    assert all(c["use_cache"] for c in g.calls)
+    assert g.calls[0]["question"] == g.calls[1]["question"]
+    assert r["blocked"] is True                                          # SP rows only

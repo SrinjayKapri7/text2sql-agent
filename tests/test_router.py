@@ -19,7 +19,7 @@ def test_hard_uses_strong_model_easy_uses_cheap():
 # ---- graph edges ----
 def test_edges():
     assert after_input_guard({"error": "blocked: x"}) == "__end__"
-    assert after_input_guard({"error": None}) == "router"
+    assert after_input_guard({"error": None}) == "remember"     # memory + cache come before the router
     assert after_router({"route": "off_topic"}) == "__end__"
     assert after_router({"route": "easy"}) == "pick_tables"
     assert after_router({"route": "hard"}) == "pick_tables"

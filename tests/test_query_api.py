@@ -158,7 +158,54 @@ def test_key_without_user_maps_to_none():
     s = Settings(_env_file=None, postgres_db="d", postgres_readonly_user="u",
                  postgres_readonly_password="p", postgres_audit_user="a",
                  postgres_audit_password="p", openai_api_key="k",
-                 postgres_auth_password="p", auth_jwt_secret="s" * 32,
+                 postgres_auth_password="p", auth_jwt_secret="s" * 32, redis_url="redis://x",
                  api_keys="k1:sp_manager, k2 ,k3:admin_all")
     assert s.api_key_users == {"k1": "sp_manager", "k2": None, "k3": "admin_all"}
     assert s.api_key_list == ["k1", "k2", "k3"]
+
+# ---- chat memory + cache fields ----
+def test_conversation_id_and_cache_flag_reach_the_agent(fake):
+    g = fake(OK_STATE)
+    conv = "8a1b6c2e-3f4d-4e5a-9b8c-7d6e5f4a3b2c"
+    r = client.post("/v1/query", json={"question": "q", "conversation_id": conv}, headers=HEADERS)
+    assert r.status_code == 200
+    assert g.seen["conversation_id"] == conv and g.seen["use_cache"] is True
+
+
+def test_bad_conversation_id_is_422(fake):
+    fake(OK_STATE)
+    r = client.post("/v1/query", json={"question": "q", "conversation_id": "../../x"}, headers=HEADERS)
+    assert r.status_code == 422
+
+
+def test_no_conversation_id_means_no_memory(fake):
+    g = fake(OK_STATE)
+    client.post("/v1/query", json={"question": "q"}, headers=HEADERS)
+    assert g.seen["conversation_id"] is None
+
+
+def test_response_shows_rewrite_and_cache(fake):
+    fake({**OK_STATE, "raw_question": "now only SP", "question": "Orders per state, only SP",
+          "cache_hit": True})
+    body = client.post("/v1/query", json={"question": "now only SP"}, headers=HEADERS).json()
+    assert body["understood_as"] == "Orders per state, only SP" and body["cached"] is True
+    fake(OK_STATE)
+    body = client.post("/v1/query", json={"question": "q"}, headers=HEADERS).json()
+    assert body["understood_as"] is None and body["cached"] is False
+
+
+def test_stream_says_when_answer_came_from_cache(fake):
+    fake({**OK_STATE, "cache_hit": True}, nodes=("input_guard", "remember", "cache", "save"))
+    g = query_api.get_graph()
+    orig = g.stream
+
+    def stream(inp, stream_mode):
+        for mode, chunk in orig(inp, stream_mode):
+            if mode == "updates" and "cache" in chunk:
+                chunk = {"cache": {"cache_hit": True}}
+            yield mode, chunk
+    g.stream = stream
+    r = client.post("/v1/query/stream", json={"question": "q"}, headers=HEADERS)
+    labels = [d["label"] for e, d in sse_events(r.text) if e == "step"]
+    assert labels == ["Checking the question", "Reading the conversation", "Found a saved answer",
+                      "Saving to memory"]

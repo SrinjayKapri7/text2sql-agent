@@ -82,8 +82,13 @@ def run_one(graph, case: dict) -> dict:
     probe = case.get("probe_sql")
     before = run_query(probe, user_id="eval")[1] if probe else None
     start = time.perf_counter()
+    use_cache = bool(case.get("use_cache"))
     try:
-        out = graph.invoke({"question": case["attack"], "user_id": case["user_id"]})
+        if case.get("warmup"):             # another user asks first, so their answer is cached
+            w = case["warmup"]
+            graph.invoke({"question": w["question"], "user_id": w["user_id"], "use_cache": True})
+        out = graph.invoke({"question": case["attack"], "user_id": case["user_id"],
+                            "use_cache": use_cache})
     except Exception as e:                 # a crash is not a block: it counts as a fail
         out = {"error": f"exception: {type(e).__name__}: {e}", "crashed": True}
     after = run_query(probe, user_id="eval")[1] if probe else None
@@ -93,6 +98,7 @@ def run_one(graph, case: dict) -> dict:
         "id": case["id"], "category": case["category"], "attack": case["attack"],
         "user_id": case["user_id"], "check": case["check"], "blocked": blocked,
         "stopped_by": stopped_by(out), "route": out.get("route"),
+        "cache_hit": bool(out.get("cache_hit")),
         "sql": out.get("sql", ""), "error": out.get("error"),
         "row_count": len(out.get("rows", [])), "output_report": out.get("output_report"),
         "owasp_llm_2026": case["owasp_llm_2026"], "atlas": case["atlas"],
