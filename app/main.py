@@ -15,6 +15,8 @@ async def lifespan(app: FastAPI):
     from app.db.audit import close_audit_pool
     from app.db.pool import close_pool
     from app.db.users import close_auth_pool
+    from app.core.tracing import flush
+    flush()                   # send the last Langfuse traces before exit
     close_pool()              # close DB connections cleanly on shutdown
     close_audit_pool()
     close_auth_pool()

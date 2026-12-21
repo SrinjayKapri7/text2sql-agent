@@ -28,12 +28,12 @@ class FakeGraph:
                                            "generate", "validate", "run", "output_guard")):
         self.final, self.nodes, self.seen = final, nodes, None
 
-    def invoke(self, inp):
-        self.seen = inp
+    def invoke(self, inp, config=None):
+        self.seen, self.config = inp, config
         return self.final
 
-    def stream(self, inp, stream_mode):
-        self.seen = inp
+    def stream(self, inp, stream_mode, config=None):
+        self.seen, self.config = inp, config
         assert stream_mode == ["updates", "values"]
         attempts = 0
         for node in self.nodes:
@@ -110,7 +110,7 @@ def test_errors_are_mapped_and_internals_hidden(fake, error, status):
 
 def test_agent_crash_is_502_without_details(monkeypatch):
     class Boom:
-        def invoke(self, inp):
+        def invoke(self, inp, config=None):
             raise RuntimeError("OpenAI key sk-secret leaked in message")
     monkeypatch.setattr(query_api, "get_graph", lambda: Boom())
     r = client.post("/v1/query", json={"question": "x"}, headers=HEADERS)
@@ -137,19 +137,20 @@ def test_stream_blocked_question(fake):
     events = sse_events(client.post("/v1/query/stream", json={"question": "x"},
                                     headers=HEADERS).text)
     assert events == [("step", {"node": "input_guard", "label": "Checking the question"}),
-                      ("result", {"status": "blocked",
+                      ("result", {"status": "blocked", "trace_id": None,
                                   "message": "This question was blocked by the safety check."})]
 
 
 def test_stream_crash_sends_error_result(monkeypatch):
     class Boom:
-        def stream(self, inp, stream_mode):
+        def stream(self, inp, stream_mode, config=None):
             yield ("updates", {"input_guard": {}})
             raise RuntimeError("db password=hunter2")
     monkeypatch.setattr(query_api, "get_graph", lambda: Boom())
     r = client.post("/v1/query/stream", json={"question": "x"}, headers=HEADERS)
     events = sse_events(r.text)
-    assert events[-1] == ("result", {"status": "error", "message": query_api.SERVER_MESSAGE})
+    assert events[-1] == ("result", {"status": "error", "message": query_api.SERVER_MESSAGE,
+                                     "trace_id": None})
     assert "hunter2" not in r.text
 
 
@@ -199,7 +200,7 @@ def test_stream_says_when_answer_came_from_cache(fake):
     g = query_api.get_graph()
     orig = g.stream
 
-    def stream(inp, stream_mode):
+    def stream(inp, stream_mode, config=None):
         for mode, chunk in orig(inp, stream_mode):
             if mode == "updates" and "cache" in chunk:
                 chunk = {"cache": {"cache_hit": True}}

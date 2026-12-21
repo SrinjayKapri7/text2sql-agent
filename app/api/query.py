@@ -9,6 +9,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 from app.core.security import current_user
+from app.core.tracing import graph_config, new_trace_id
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", dependencies=[Depends(current_user)])
@@ -52,19 +53,28 @@ def get_graph():
     return build_graph()
 
 
-def to_response(state: dict[str, Any]) -> dict[str, Any]:
+def run_config(body: QueryRequest, user_id: str | None) -> tuple[str | None, dict[str, Any]]:
+    """Langfuse trace for this answer: id chosen up front (for 👍/👎), one chat = one session."""
+    trace_id = new_trace_id()
+    session = str(body.conversation_id) if body.conversation_id else None
+    return trace_id, graph_config(trace_id, user_id=user_id, session_id=session, tags=["api"])
+
+
+def to_response(state: dict[str, Any], trace_id: str | None = None) -> dict[str, Any]:
     """Final agent state → what the client gets."""
     error = state.get("error")
     if error:
         if error.startswith("blocked:"):
-            return {"status": "blocked", "message": BLOCKED_MESSAGE}
+            return {"status": "blocked", "message": BLOCKED_MESSAGE, "trace_id": trace_id}
         if error.startswith("off_topic"):
-            return {"status": "off_topic", "message": error.split(":", 1)[1].strip()}
-        return {"status": "failed", "message": FAILED_MESSAGE}
+            return {"status": "off_topic", "message": error.split(":", 1)[1].strip(),
+                    "trace_id": trace_id}
+        return {"status": "failed", "message": FAILED_MESSAGE, "trace_id": trace_id}
     report = state.get("output_report") or {}
     raw, standalone = state.get("raw_question"), state.get("question")
     return {
         "status": "ok",
+        "trace_id": trace_id,
         "understood_as": standalone if raw and standalone and standalone != raw else None,
         "cached": bool(state.get("cache_hit")),
         "sql": state.get("sql", ""),
@@ -79,21 +89,24 @@ def to_response(state: dict[str, Any]) -> dict[str, Any]:
 
 @router.post("/query")
 def query(body: QueryRequest, user_id: str | None = Depends(current_user)) -> dict:
+    trace_id, config = run_config(body, user_id)
     try:
-        state = get_graph().invoke(agent_input(body, user_id))
+        state = get_graph().invoke(agent_input(body, user_id), config=config)
     except Exception:
         log.exception("agent failed")
         raise HTTPException(status_code=502, detail=SERVER_MESSAGE)
-    return to_response(state)
+    return to_response(state, trace_id)
 
 
 @router.post("/query/stream", response_class=EventSourceResponse)
 def query_stream(body: QueryRequest,
                  user_id: str | None = Depends(current_user)) -> Iterator[ServerSentEvent]:
+    trace_id, config = run_config(body, user_id)
     state: dict[str, Any] = {}
     try:
         for mode, chunk in get_graph().stream(
             agent_input(body, user_id),
+            config=config,
             stream_mode=["updates", "values"],
         ):
             if mode == "values":
@@ -108,6 +121,7 @@ def query_stream(body: QueryRequest,
                 yield ServerSentEvent(event="step", data=step)
     except Exception:
         log.exception("agent failed")
-        yield ServerSentEvent(event="result", data={"status": "error", "message": SERVER_MESSAGE})
+        yield ServerSentEvent(event="result", data={"status": "error", "message": SERVER_MESSAGE,
+                                                    "trace_id": trace_id})
         return
-    yield ServerSentEvent(event="result", data=to_response(state))
+    yield ServerSentEvent(event="result", data=to_response(state, trace_id))

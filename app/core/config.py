@@ -37,6 +37,13 @@ class Settings(BaseSettings):
     cache_min_similarity: float = 0.95         # cosine similarity needed for a cache hit
     cache_max_entries: int = 200               # per access scope; oldest dropped first
 
+    # Langfuse tracing (keys empty → tracing off). PII is masked before export.
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str = "https://cloud.langfuse.com"   # US region: https://us.cloud.langfuse.com
+    langfuse_environment: str = "development"               # production on the server
+    tracing_enabled: bool = True                            # tests set TRACING_ENABLED=false
+
     @field_validator("auth_jwt_secret")
     @classmethod
     def _secret_long_enough(cls, v: SecretStr) -> SecretStr:

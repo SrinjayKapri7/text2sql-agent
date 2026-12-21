@@ -97,7 +97,7 @@ class SeeUser:
     def __init__(self):
         self.seen = None
 
-    def invoke(self, inp):
+    def invoke(self, inp, config=None):
         self.seen = inp
         return {"error": "off_topic: only shop data"}
 
