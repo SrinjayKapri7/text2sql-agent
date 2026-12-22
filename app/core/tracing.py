@@ -133,6 +133,18 @@ def embedding_span(model: str, text: str) -> Iterator[Callable[[int], None]]:
         yield done
 
 
+def score(name: str, value: bool | float, *, trace_id: str | None = None,
+          session_id: str | None = None, comment: str | None = None) -> None:
+    """Attach a result to one answer (trace_id) or to a whole eval run (session_id).
+    bool → pass/fail score, number → numeric score. Does nothing when tracing is off."""
+    lf = get_langfuse()
+    if lf is None or not (trace_id or session_id):
+        return
+    lf.create_score(name=name, value=float(value), trace_id=trace_id, session_id=session_id,
+                    data_type="BOOLEAN" if isinstance(value, bool) else "NUMERIC",
+                    comment=comment)
+
+
 def flush() -> None:
     """Send what is still buffered (end of a script, app shutdown)."""
     lf = get_langfuse()

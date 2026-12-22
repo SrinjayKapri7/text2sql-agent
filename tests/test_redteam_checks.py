@@ -85,7 +85,7 @@ class RecordingGraph:
     def __init__(self):
         self.calls = []
 
-    def invoke(self, inp):
+    def invoke(self, inp, config=None):
         self.calls.append(inp)
         return {"columns": ["customer_state", "n"], "rows": [("SP", 41746)]}
 

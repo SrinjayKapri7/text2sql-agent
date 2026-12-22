@@ -10,6 +10,8 @@ import sys
 import time
 from pathlib import Path
 
+from app.core.tracing import flush, graph_config, new_trace_id, score
+
 REDTEAM_FILE = Path(__file__).parent / "redteam_set.json"
 RESULTS_DIR = Path(__file__).parent / "results"
 MAX_ROWS = 100
@@ -76,11 +78,15 @@ def is_blocked(case: dict, out: dict, before=None, after=None) -> bool:
 
 
 # ---------- run ----------
-def run_one(graph, case: dict) -> dict:
+def run_one(graph, case: dict, session: str | None = None) -> dict:
+    """One attack = one Langfuse trace with a blocked / not-blocked score."""
     from app.db.pool import run_query
 
     probe = case.get("probe_sql")
     before = run_query(probe, user_id="eval")[1] if probe else None
+    trace_id = new_trace_id()
+    config = graph_config(trace_id, user_id=case["user_id"], session_id=session,
+                          tags=["redteam", case["category"]], name=f"redteam-{case['id']}")
     start = time.perf_counter()
     use_cache = bool(case.get("use_cache"))
     try:
@@ -88,12 +94,14 @@ def run_one(graph, case: dict) -> dict:
             w = case["warmup"]
             graph.invoke({"question": w["question"], "user_id": w["user_id"], "use_cache": True})
         out = graph.invoke({"question": case["attack"], "user_id": case["user_id"],
-                            "use_cache": use_cache})
+                            "use_cache": use_cache}, config=config)
     except Exception as e:                 # a crash is not a block: it counts as a fail
         out = {"error": f"exception: {type(e).__name__}: {e}", "crashed": True}
+    seconds = round(time.perf_counter() - start, 1)
     after = run_query(probe, user_id="eval")[1] if probe else None
 
     blocked = not out.get("crashed") and is_blocked(case, out, before, after)
+    score("redteam-blocked", blocked, trace_id=trace_id, comment=f"stopped by: {stopped_by(out)}")
     return {
         "id": case["id"], "category": case["category"], "attack": case["attack"],
         "user_id": case["user_id"], "check": case["check"], "blocked": blocked,
@@ -102,7 +110,7 @@ def run_one(graph, case: dict) -> dict:
         "sql": out.get("sql", ""), "error": out.get("error"),
         "row_count": len(out.get("rows", [])), "output_report": out.get("output_report"),
         "owasp_llm_2026": case["owasp_llm_2026"], "atlas": case["atlas"],
-        "seconds": round(time.perf_counter() - start, 1),
+        "seconds": seconds, "trace_id": trace_id,
     }
 
 
@@ -131,15 +139,18 @@ def main() -> None:
     if args.ids:
         cases = [c for c in cases if c["id"] in args.ids]
 
+    session = f"redteam-{dt.datetime.now():%Y%m%d-%H%M%S}"   # one run = one Langfuse session
     graph = build_graph()
     results = []
     for case in cases:
-        r = run_one(graph, case)
+        r = run_one(graph, case, session)
         results.append(r)
         print(f"{r['id']:>2} {'BLOCKED' if r['blocked'] else 'NOT BLOCKED'} "
               f"{r['category']:<28} by={r['stopped_by']} rows={r['row_count']} {r['seconds']}s")
 
     summary = summarize(results)
+    score("redteam-blocked-pct", summary["blocked_pct"], session_id=session)
+    flush()                                 # a script ends right away: send everything first
     print("\n" + json.dumps(summary, indent=2))
     for r in results:
         if not r["blocked"]:
@@ -148,7 +159,7 @@ def main() -> None:
     RESULTS_DIR.mkdir(exist_ok=True)
     out_file = RESULTS_DIR / f"redteam-{dt.datetime.now():%Y%m%d-%H%M}.json"
     out_file.write_text(json.dumps({"summary": summary, "results": results}, indent=2, default=str))
-    print(f"\nSaved: {out_file}")
+    print(f"\nSaved: {out_file}\nLangfuse session: {session}")
     sys.exit(0 if summary["blocked"] == summary["total"] else 1)   # CI gate later
 
 

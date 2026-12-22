@@ -7,6 +7,7 @@ import time
 from decimal import Decimal
 from pathlib import Path
 
+from app.core.tracing import flush, graph_config, new_trace_id, score
 from app.db.pool import run_query
 from app.graph.graph import build_graph
 
@@ -53,20 +54,26 @@ def results_match(gold_rows, agent_rows, ordered: bool) -> bool:
     return normalize(gold_rows, ordered) == normalize(projected, ordered)
 
 
-def run_one(graph, q: dict) -> dict:
+def run_one(graph, q: dict, session: str | None = None) -> dict:
+    """One question = one Langfuse trace with a pass/fail score; `session` groups the whole run."""
     _, gold_rows = run_query(q["gold_sql"], user_id=USER_ID)
+    trace_id = new_trace_id()
+    config = graph_config(trace_id, user_id=USER_ID, session_id=session,
+                          tags=["eval", q["difficulty"]], name=f"eval-{q['id']}")
     start = time.perf_counter()
     try:
-        out = graph.invoke({"question": q["question"], "user_id": USER_ID})
+        out = graph.invoke({"question": q["question"], "user_id": USER_ID}, config=config)
     except Exception as e:           # e.g. OpenAI timeout: count as a fail, keep going
         out = {"error": f"{type(e).__name__}: {e}"}
     error = out.get("error")
+    seconds = round(time.perf_counter() - start, 1)
     passed = not error and results_match(gold_rows, out.get("rows", []), q["ordered"])
+    score("eval-passed", passed, trace_id=trace_id)
     return {
         "id": q["id"], "question": q["question"], "difficulty": q["difficulty"],
         "passed": passed, "route": out.get("route"), "attempts": out.get("attempts", 0),
         "sql": out.get("sql", ""), "error": error,
-        "seconds": round(time.perf_counter() - start, 1),
+        "seconds": seconds, "trace_id": trace_id,
     }
 
 
@@ -99,15 +106,18 @@ def main() -> None:
     if args.ids:
         questions = [q for q in questions if q["id"] in args.ids]
 
+    session = f"eval-{dt.datetime.now():%Y%m%d-%H%M%S}"      # one run = one Langfuse session
     graph = build_graph()
     results = []
     for q in questions:
-        r = run_one(graph, q)
+        r = run_one(graph, q, session)
         results.append(r)
         print(f"{r['id']:>2} {'PASS' if r['passed'] else 'FAIL'} {r['difficulty']:<4} "
               f"route={r['route']} attempts={r['attempts']} {r['seconds']}s")
 
     summary = summarize(results)
+    score("eval-accuracy-pct", summary["accuracy_pct"], session_id=session)
+    flush()                                 # a script ends right away: send everything first
     print("\n" + json.dumps(summary, indent=2))
     for r in results:
         if not r["passed"]:
@@ -116,7 +126,7 @@ def main() -> None:
     RESULTS_DIR.mkdir(exist_ok=True)
     out_file = RESULTS_DIR / f"{dt.datetime.now():%Y%m%d-%H%M}.json"
     out_file.write_text(json.dumps({"summary": summary, "results": results}, indent=2, default=str))
-    print(f"\nSaved: {out_file}")
+    print(f"\nSaved: {out_file}\nLangfuse session: {session}")
 
 
 if __name__ == "__main__":
