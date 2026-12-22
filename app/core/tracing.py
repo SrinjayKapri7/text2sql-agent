@@ -7,8 +7,12 @@ Privacy rule: personal data is removed BEFORE anything leaves this server.
 - if cleaning fails, the text is hidden completely (fail closed)
 No Langfuse keys → tracing is simply off; the agent works the same."""
 import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from typing import Any
+
+from opentelemetry import trace as otel_trace
 
 from app.core.config import get_settings
 
@@ -94,6 +98,39 @@ def graph_config(trace_id: str | None, *, user_id: str | None, session_id: str |
         "run_name": name,
         "metadata": metadata,
     }
+
+
+@lru_cache
+def _encoding(model: str):
+    import tiktoken
+    return tiktoken.encoding_for_model(model)
+
+
+def count_tokens(model: str, text: str) -> int | None:
+    """Same tokenizer OpenAI bills with. None if it can't be loaded (never breaks an answer)."""
+    try:
+        return len(_encoding(model).encode(text, disallowed_special=()))
+    except Exception:
+        log.warning("token count failed", exc_info=True)
+        return None
+
+
+@contextmanager
+def embedding_span(model: str, text: str) -> Iterator[Callable[[int], None]]:
+    """Show one embedding call (model + tokens → cost) inside the current trace.
+    LangChain callbacks don't cover embeddings, so we add this step ourselves.
+    Outside a trace (scripts, tests) it does nothing."""
+    lf = get_langfuse()
+    if lf is None or not otel_trace.get_current_span().is_recording():
+        yield lambda dimensions: None
+        return
+    with lf.start_as_current_observation(name="embed_query", as_type="embedding",
+                                         model=model, input=text) as obs:
+        def done(dimensions: int) -> None:
+            n = count_tokens(model, text)
+            obs.update(output={"dimensions": dimensions},          # never the vector itself
+                       usage_details={"input": n, "total": n} if n is not None else None)
+        yield done
 
 
 def flush() -> None:

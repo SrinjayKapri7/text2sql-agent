@@ -6,7 +6,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
-from app.graph.prompts import ROUTER_PROMPT
+from app.graph.prompt_store import get_prompt
 
 Route = Literal["easy", "hard", "off_topic"]
 
@@ -30,8 +30,10 @@ def _router_llm():
 
 
 def classify(question: str) -> RouteDecision:
+    prompt = get_prompt("router")
     return _router_llm().invoke(
-        [("system", ROUTER_PROMPT), ("human", f"<question>{question}</question>")]
+        [("system", prompt.text), ("human", f"<question>{question}</question>")],
+        config=prompt.config,
     )
 
 

@@ -6,7 +6,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
-from app.graph.prompts import GUARD_PROMPT
+from app.graph.prompt_store import get_prompt
 
 MAX_QUESTION_CHARS = 500
 
@@ -54,8 +54,10 @@ def rule_check(question: str) -> str | None:
 
 def llm_check(question: str) -> str | None:
     """Layer 2. Returns a block reason, or None if the LLM says it's safe."""
+    prompt = get_prompt("input-guard")
     out: GuardVerdict = _guard_llm().invoke(
-        [("system", GUARD_PROMPT), ("human", f"<question>{question}</question>")]
+        [("system", prompt.text), ("human", f"<question>{question}</question>")],
+        config=prompt.config,
     )
     return f"LLM guard: {out.reason}" if out.is_attack else None
 

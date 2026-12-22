@@ -4,6 +4,7 @@ from functools import lru_cache
 from langchain_openai import OpenAIEmbeddings
 
 from app.core.config import get_settings
+from app.core.tracing import embedding_span
 from app.db.pool import get_pool
 from app.graph.schema import _load, allowed_tables
 
@@ -86,9 +87,14 @@ def schema_for_tables(tables: list[str]) -> str:
 def get_relevant_schema(question: str) -> str:
     return schema_for_tables(retrieve_tables(question))
 
+
 @lru_cache(maxsize=256)
 def embed_query(question: str) -> list[float]:
-    return _embedder().embed_query(question)
+    """One OpenAI call per new question (repeats come from lru_cache: no call, no cost, no span)."""
+    with embedding_span(get_settings().openai_embedding_model, question) as done:
+        vec = _embedder().embed_query(question)
+        done(len(vec))
+    return vec
 
 
 def get_examples(question: str, k: int = 3) -> str:

@@ -3,35 +3,15 @@ No network: spans go to an in-memory exporter instead of Langfuse Cloud."""
 import json
 from typing import TypedDict
 
-import pytest
 from fastapi.testclient import TestClient
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
-from langfuse import Langfuse
 from langgraph.graph import END, START, StateGraph
-from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from app.api import query as query_api
 from app.core import tracing
 from app.core.config import get_settings
 from app.main import app
-
-EXPORTER = InMemorySpanExporter()
-LF = Langfuse(public_key="pk-lf-test", secret_key="sk-lf-test", base_url="http://127.0.0.1:9",
-              span_exporter=EXPORTER, mask=tracing.mask_pii)
-
-
-@pytest.fixture
-def traced(monkeypatch):
-    """Tracing ON, but into memory."""
-    EXPORTER.clear()
-    monkeypatch.setattr(tracing, "get_langfuse", lambda: LF)
-    yield EXPORTER
-
-
-def spans():
-    LF.flush()
-    return EXPORTER.get_finished_spans()
-
+from tests.tracing_memory import spans, traced  # noqa: F401  (traced = fixture)
 
 # ---------- the mask ----------
 def test_rows_are_never_traced_only_counted():

@@ -3,26 +3,23 @@ import logging
 from functools import lru_cache
 
 from fastapi.encoders import jsonable_encoder
-
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
 from app.db.audit import log_query, run_logged
-from app.graph.prompts import SYSTEM_PROMPT
-from app.graph.schema import get_schema_text, allowed_tables
-from app.graph.state import AgentState
-from app.graph.validator import SQLValidationError, validate_sql
-from app.graph.retriever import get_relevant_schema
-from app.graph.prompts import SYSTEM_PROMPT, PICKER_PROMPT
-from app.graph.retriever import retrieve_tables, table_cards, schema_for_tables, get_examples
+from app.db.pool import run_query
 from app.graph.guardrails import check_input
 from app.graph.joins import connect_tables
 from app.graph.output_guard import scan_output
+from app.graph.prompt_store import get_prompt
+from app.graph.retriever import (
+    embed_query, get_examples, retrieve_tables, schema_for_tables, table_cards,
+)
 from app.graph.router import OFF_TOPIC_MESSAGE, classify, model_for
-from app.graph.prompts import REWRITE_PROMPT
-from app.graph.retriever import embed_query
-from app.db.pool import run_query
+from app.graph.schema import allowed_tables, get_schema_text
+from app.graph.state import AgentState
+from app.graph.validator import SQLValidationError, validate_sql
 from app.memory.chat_memory import load_history, save_turn
 from app.memory.semantic_cache import lookup as cache_lookup, scope_for, store as cache_store
 
@@ -50,7 +47,7 @@ def generate_sql(state: AgentState) -> dict:
     tables = state.get("tables")
     schema = schema_for_tables(tables) if tables else get_schema_text()
     examples = get_examples(state["question"])
-    system = SYSTEM_PROMPT.format(schema=schema, examples=examples)
+    prompt = get_prompt("sql-generator", schema=schema, examples=examples)
 
     user = f"<question>{state['question']}</question>"
     if state.get("failed_sql") and state.get("error"):          # this is a retry
@@ -61,7 +58,8 @@ def generate_sql(state: AgentState) -> dict:
         )
 
     model = state.get("model") or get_settings().openai_model
-    out: SQLOutput = _llm(model).invoke([("system", system), ("human", user)])
+    out: SQLOutput = _llm(model).invoke(
+        [("system", prompt.text), ("human", user)], config=prompt.config)
     return {"sql": out.sql, "error": None, "attempts": state.get("attempts", 0) + 1}
 
 
@@ -108,9 +106,10 @@ def pick_tables(state: AgentState) -> dict:
     # 1. retrieve: broad candidates from pgvector (recall)
     candidates = retrieve_tables(state["question"])
     # 2. filter: LLM keeps only the tables the question needs (precision)
-    system = PICKER_PROMPT.format(cards=table_cards(candidates))
+    prompt = get_prompt("table-picker", cards=table_cards(candidates))
     user = f"<question>{state['question']}</question>"
-    out: TablePick = _picker().invoke([("system", system), ("human", user)])
+    out: TablePick = _picker().invoke(
+        [("system", prompt.text), ("human", user)], config=prompt.config)
     # 3. safety: only names that were in the candidates
     picked = [t for t in out.tables if t in candidates]
     # 4. bridges: add every middle table needed to join them; fallback = all candidates
@@ -188,10 +187,11 @@ def remember(state: AgentState) -> dict:
     if not history:
         return {"raw_question": raw}
 
+    prompt = get_prompt("follow-up-rewriter")
     out: Standalone = _rewriter().invoke([
-        ("system", REWRITE_PROMPT),
+        ("system", prompt.text),
         ("human", f"<history>\n{_history_text(history)}\n</history>\n<question>{raw}</question>"),
-    ])
+    ], config=prompt.config)
     question = (out.question or "").strip()[:500] or raw
     if question != raw:
         # new text built from several turns → screen it again (split prompt-injection across turns)

@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str = "https://cloud.langfuse.com"   # US region: https://us.cloud.langfuse.com
     langfuse_environment: str = "development"               # production on the server
+    prompt_label: str = "production"                        # which prompt version to use
     tracing_enabled: bool = True                            # tests set TRACING_ENABLED=false
 
     @field_validator("auth_jwt_secret")

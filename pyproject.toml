@@ -17,9 +17,11 @@ dependencies = [
     "psycopg-pool>=3.3.4",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
     "python-dotenv>=1.2.4",
     "redis>=8.2,<9",
     "sqlglot>=30.40.0",
+    "tiktoken>=0.14.0",
     "uvicorn[standard]>=0.56.0",
 ]
 

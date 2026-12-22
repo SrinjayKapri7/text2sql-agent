@@ -47,7 +47,7 @@ def test_generate_uses_routed_model(monkeypatch):
     used = []
 
     class Fake:
-        def invoke(self, messages):
+        def invoke(self, messages, config=None):
             return SQLOutput(sql="SELECT 1")
 
     def fake_llm(model):

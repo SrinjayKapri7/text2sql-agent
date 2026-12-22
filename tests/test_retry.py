@@ -31,7 +31,7 @@ class FakeLLM:
     def __init__(self):
         self.messages = None
 
-    def invoke(self, messages):
+    def invoke(self, messages, config=None):
         self.messages = messages
         return SQLOutput(sql="SELECT 1")
 

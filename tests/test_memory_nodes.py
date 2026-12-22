@@ -14,7 +14,7 @@ class FakeRewriter:
     def __init__(self, text):
         self.text, self.seen = text, None
 
-    def invoke(self, messages):
+    def invoke(self, messages, config=None):
         self.seen = messages
         return nodes.Standalone(question=self.text)
 
