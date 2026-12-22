@@ -1,37 +1,174 @@
+# Whole app:         docker compose up -d --build        → http://localhost:3000
+# Only db + redis:   docker compose up -d db redis       (when you run the code with uv / npm)
+# New empty machine: docker compose run --rm --build setup    (once, before the first start)
+
+x-restart: &restart
+  restart: unless-stopped
+  logging:                       # keep logs small, they can fill a server's disk
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+x-hardened: &hardened            # our own containers: read-only disk, no extra rights
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-admin-db: &admin-db            # only the one-time setup jobs get the admin password
+  POSTGRES_HOST: db
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: ${POSTGRES_DB}
+  POSTGRES_ADMIN_USER: ${POSTGRES_ADMIN_USER}
+  POSTGRES_ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set it in .env}
+
+x-api-env: &api-env              # listed one by one, so the API never gets the admin password
+  POSTGRES_HOST: db
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: ${POSTGRES_DB}
+  POSTGRES_READONLY_USER: ${POSTGRES_READONLY_USER}
+  POSTGRES_READONLY_PASSWORD: ${POSTGRES_READONLY_PASSWORD}
+  POSTGRES_AUDIT_USER: ${POSTGRES_AUDIT_USER}
+  POSTGRES_AUDIT_PASSWORD: ${POSTGRES_AUDIT_PASSWORD}
+  POSTGRES_AUTH_USER: ${POSTGRES_AUTH_USER}
+  POSTGRES_AUTH_PASSWORD: ${POSTGRES_AUTH_PASSWORD}
+  REDIS_URL: redis://:${REDIS_PASSWORD:?set it in .env}@redis:6379/0
+  OPENAI_API_KEY: ${OPENAI_API_KEY}
+  OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+  OPENAI_MODEL_HARD: ${OPENAI_MODEL_HARD:-gpt-4.1}
+  OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+  API_KEYS: ${API_KEYS}
+  AUTH_JWT_SECRET: ${AUTH_JWT_SECRET}
+  ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}
+  LANGFUSE_ENVIRONMENT: ${LANGFUSE_ENVIRONMENT:-development}
+  PROMPT_LABEL: ${PROMPT_LABEL:-production}
+
 services:
   db:
+    <<: *restart
     image: pgvector/pgvector:pg16
     container_name: t2s-db
     environment:
       POSTGRES_USER: ${POSTGRES_ADMIN_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set it in .env}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
       - "127.0.0.1:${POSTGRES_PORT}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    networks: [back]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 10
 
   redis:
+    <<: *restart
     image: redis:8-alpine
     container_name: t2s-redis
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set it in .env}
     # password required; cache only → no disk persistence; capped memory, least-recently-used eviction
     command: >
       sh -c 'exec redis-server --requirepass "$$REDIS_PASSWORD"
       --save "" --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru'
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    networks: [back]
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
       interval: 5s
       timeout: 3s
       retries: 10
+
+  api:
+    <<: [*restart, *hardened]
+    build: .
+    image: t2s-api
+    container_name: t2s-api
+    environment: *api-env
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks: [front, back]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    tmpfs: [/tmp]
+    mem_limit: 2g
+
+  web:
+    <<: [*restart, *hardened]
+    build: ./web
+    image: t2s-web
+    container_name: t2s-web
+    env_file:                    # Google client id/secret, BETTER_AUTH_URL, BETTER_AUTH_SECRET
+      - path: ./web/.env
+        required: false
+    environment:                 # these two win over .env
+      API_URL: http://api:8000
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET}
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [front]            # cannot reach db or redis, only the API
+    depends_on:
+      api: { condition: service_healthy }
+    tmpfs: ["/tmp", "/web/.next/cache:uid=1000,gid=1000"]
+    mem_limit: 512m
+
+  # ---- one-time setup: load-data → db-roles → setup (safe to run again, never deletes data) ----
+  load-data:
+    <<: *hardened
+    profiles: [setup]
+    build: .
+    image: t2s-api
+    command: ["python", "-m", "scripts.load_data", "--if-missing"]
+    environment: *admin-db
+    volumes:
+      - ./data/raw:/srv/data/raw:ro
+    networks: [back]
+    depends_on:
+      db: { condition: service_healthy }
+    tmpfs: [/tmp]
+
+  db-roles:
+    profiles: [setup]
+    image: pgvector/pgvector:pg16
+    entrypoint: ["sh", "/db/setup.sh"]
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: ${POSTGRES_ADMIN_USER}
+      PGPASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set it in .env}
+      RO_USER: ${POSTGRES_READONLY_USER}
+      RO_PASSWORD: ${POSTGRES_READONLY_PASSWORD}
+      AUDIT_USER: ${POSTGRES_AUDIT_USER}
+      AUDIT_PASSWORD: ${POSTGRES_AUDIT_PASSWORD}
+      AUTH_USER: ${POSTGRES_AUTH_USER}
+      AUTH_PASSWORD: ${POSTGRES_AUTH_PASSWORD}
+    volumes:
+      - ./db:/db:ro
+    networks: [back]
+    depends_on:
+      load-data: { condition: service_completed_successfully }
+
+  setup:                         # last job: embed the table descriptions + few-shot examples
+    <<: *hardened
+    profiles: [setup]
+    build: .
+    image: t2s-api
+    command: ["python", "-m", "scripts.build_schema_index"]
+    environment:
+      <<: [*api-env, *admin-db]
+    networks: [back]
+    depends_on:
+      db-roles: { condition: service_completed_successfully }
+    tmpfs: [/tmp]
+
+networks:
+  front:
+  back:
 
 volumes:
   pgdata:

@@ -1,4 +1,8 @@
-"""Load the Olist CSVs from data/raw/ into the `raw` schema (runs as the admin user)."""
+"""Load the Olist CSVs from data/raw/ into the `raw` schema (runs as the admin user).
+  uv run python -m scripts.load_data               → drops `raw` and loads everything again
+  uv run python -m scripts.load_data --if-missing  → does nothing if the data is already there
+"""
+import argparse
 import csv
 import os
 from pathlib import Path
@@ -79,8 +83,21 @@ def copy_customers(cur: psycopg.Cursor) -> None:
             copy.write_row([*row, email, fake.phone_number()])
 
 
+def already_loaded(cur: psycopg.Cursor) -> bool:
+    """The load is one transaction, so if the table exists, all the data is there."""
+    cur.execute("SELECT to_regclass('raw.customers') IS NOT NULL")
+    return cur.fetchone()[0]
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--if-missing", action="store_true", help="keep existing data")
+    args = parser.parse_args()
+
     with connect() as conn, conn.cursor() as cur:  # one transaction: all or nothing
+        if args.if_missing and already_loaded(cur):
+            print("raw data is already loaded: skipped")
+            return
         run_sql_file(cur, "01_raw_schema.sql")
         copy_customers(cur)
         for table, (filename, columns) in TABLES.items():

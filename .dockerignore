@@ -1,0 +1,9 @@
+# Nothing goes into the image unless it is listed here (so .env can never slip in)
+*
+!pyproject.toml
+!uv.lock
+!app/
+!db/
+!scripts/
+**/__pycache__
+**/*.pyc
