@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     cache_ttl_s: int = 60 * 60                 # cached answers live 1 h (data may change)
     cache_min_similarity: float = 0.95         # cosine similarity needed for a cache hit
     cache_max_entries: int = 200               # per access scope; oldest dropped first
+    feedback_ttl_s: int = 24 * 60 * 60         # an answer can be rated 👍/👎 for 24 h
 
     # Langfuse tracing (keys empty → tracing off). PII is masked before export.
     langfuse_public_key: SecretStr | None = None

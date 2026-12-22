@@ -7,11 +7,12 @@ import { authClient } from "@/lib/auth-client";
 import { formatValue, planChart } from "@/lib/chart";
 import { readSse } from "@/lib/sse";
 
+import { Feedback } from "./feedback";
 import { ResultChart } from "./result-chart";
 
 type Me = { user_id: string | null; email: string | null; states: string[] };
 type Step = { node: string; label: string };
-type Result =
+type Result = { trace_id?: string | null } & (   // null when tracing is off → no 👍/👎
   | {
       status: "ok";
       sql: string;
@@ -24,7 +25,8 @@ type Result =
       understood_as: string | null;   // follow-up rewritten with chat memory
       cached: boolean;                // served from the semantic cache
     }
-  | { status: "blocked" | "off_topic" | "failed" | "error"; message: string };
+  | { status: "blocked" | "off_topic" | "failed" | "error"; message: string }
+);
 type Turn = { id: number; question: string; steps: Step[]; result?: Result };
 
 const EXAMPLES = [
@@ -201,6 +203,7 @@ function TurnView({ turn }: { turn: Turn }) {
         <p className="w-fit rounded-2xl bg-zinc-100 px-4 py-2 text-sm text-zinc-800">{r.message}</p>
       )}
       {r && r.status === "ok" && <ResultView r={r} />}
+      {r?.trace_id && r.status !== "error" && <Feedback traceId={r.trace_id} />}
     </div>
   );
 }

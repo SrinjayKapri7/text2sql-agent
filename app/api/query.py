@@ -8,8 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
+
 from app.core.security import current_user
 from app.core.tracing import graph_config, new_trace_id
+from app.memory.trace_owner import remember_owner
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", dependencies=[Depends(current_user)])
@@ -56,6 +58,8 @@ def get_graph():
 def run_config(body: QueryRequest, user_id: str | None) -> tuple[str | None, dict[str, Any]]:
     """Langfuse trace for this answer: id chosen up front (for 👍/👎), one chat = one session."""
     trace_id = new_trace_id()
+    if trace_id:
+        remember_owner(trace_id, user_id)           # only this user may rate this answer
     session = str(body.conversation_id) if body.conversation_id else None
     return trace_id, graph_config(trace_id, user_id=user_id, session_id=session, tags=["api"])
 

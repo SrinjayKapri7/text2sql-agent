@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api.feedback import router as feedback_router
 from app.api.query import router as query_router
 from app.api.routes import protected, public
 from app.core.config import get_settings
@@ -28,6 +29,7 @@ def create_app() -> FastAPI:
     app.include_router(public)
     app.include_router(protected)
     app.include_router(query_router)
+    app.include_router(feedback_router)
     return app
 
 

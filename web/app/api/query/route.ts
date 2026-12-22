@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getAppUser } from "@/lib/auth";
 import { callBackend } from "@/lib/backend";
+import { isOwnOrigin } from "@/lib/origin";
 
 export const maxDuration = 120;    // the agent can take ~10–50 s on a hard question
 
@@ -9,10 +10,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i; 
 
 // POST /api/query {question} → FastAPI POST /v1/query/stream, passed through as SSE.
 export async function POST(req: Request) {
-  // CSRF: only our own page may call this (the session cookie alone is not enough)
-  const origin = req.headers.get("origin");
-  const appOrigin = new URL(process.env.BETTER_AUTH_URL ?? "http://localhost:3000").origin;
-  if (origin !== appOrigin) return NextResponse.json({ error: "Bad origin" }, { status: 403 });
+  if (!isOwnOrigin(req)) return NextResponse.json({ error: "Bad origin" }, { status: 403 });
 
   const user = await getAppUser();
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
