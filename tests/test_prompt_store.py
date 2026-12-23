@@ -151,7 +151,7 @@ def test_every_llm_call_shows_its_prompt_version(traced, monkeypatch, offline_ag
     monkeypatch.setattr(LF, "get_prompt", lambda name, **k: remote(name))
     tid = tracing.new_trace_id()
     out = build_graph().invoke(
-        {"question": "and in 2017?", "user_id": "demo", "conversation_id": "c1", "use_cache": True},
+        {"question": "and in 2017?", "user_id": "demo", "person": "p1", "conversation_id": "c1", "use_cache": True},
         config=tracing.graph_config(tid, user_id="demo", session_id="c1"))
     assert out["rows"] == [(99441,)]
 
@@ -169,7 +169,7 @@ def test_embedding_is_in_the_same_trace_with_tokens(traced, monkeypatch, offline
     monkeypatch.setattr(LF, "get_prompt", lambda name, **k: remote(name))
     tid = tracing.new_trace_id()
     build_graph().invoke(
-        {"question": "and in 2017?", "user_id": "demo", "conversation_id": "c1", "use_cache": True},
+        {"question": "and in 2017?", "user_id": "demo", "person": "p1", "conversation_id": "c1", "use_cache": True},
         config=tracing.graph_config(tid, user_id="demo", session_id="c1"))
     got = spans()
     emb = [s for s in got if s.attributes["langfuse.observation.type"] == "embedding"]

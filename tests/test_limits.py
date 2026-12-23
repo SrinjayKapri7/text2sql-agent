@@ -268,7 +268,7 @@ def test_agent_crash_still_settles(agent, login, own_limits):
 def test_closed_tab_keeps_the_reservation(agent, own_limits):
     agent()
     quota = limits.reserve_question(ANA, small())
-    stream = query_api.query_stream(query_api.QueryRequest(**Q), "demo", quota)
+    stream = query_api.query_stream(query_api.QueryRequest(**Q), ANA, quota)
     next(stream)                                             # first step arrives ...
     stream.close()                                           # ... and the visitor leaves
     assert spent(own_limits) == 20_000

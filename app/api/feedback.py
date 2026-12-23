@@ -8,7 +8,7 @@ from redis import RedisError
 
 from app.core import tracing
 from app.core.limits import limit_requests
-from app.core.security import current_user
+from app.core.security import Identity, current_identity, current_user
 from app.memory.trace_owner import is_owner
 
 log = logging.getLogger(__name__)
@@ -23,12 +23,12 @@ class FeedbackRequest(BaseModel):
 
 
 @router.post("/feedback", status_code=204)
-def feedback(body: FeedbackRequest, user_id: str | None = Depends(current_user)) -> None:
+def feedback(body: FeedbackRequest, identity: Identity = Depends(current_identity)) -> None:
     lf = tracing.get_langfuse()
     if lf is None:
         raise HTTPException(status_code=503, detail="Feedback is off")
     try:
-        allowed = is_owner(body.trace_id, user_id)
+        allowed = is_owner(body.trace_id, identity.person)
     except RedisError:
         raise HTTPException(status_code=503, detail="Feedback is unavailable")
     if not allowed:               # unknown, expired or someone else's: same answer for all three

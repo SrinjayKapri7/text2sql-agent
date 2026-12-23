@@ -128,3 +128,20 @@ def test_short_secret_is_refused_at_startup():
                  postgres_readonly_password="p", postgres_audit_user="a",
                  postgres_audit_password="p", openai_api_key="k", api_keys="k1:x",
                  postgres_auth_password="p", auth_jwt_secret="short")
+
+
+def test_two_visitors_share_the_access_level_but_not_the_person(monkeypatch):
+    """RLS uses user_id; chat memory uses person. Same chat id, different person → different memory."""
+    seen = []
+    for email in ("ana@example.com", "bob@example.com", "ANA@example.com"):
+        g = SeeUser()
+        monkeypatch.setattr(query_api, "get_graph", lambda: g)
+        client.post("/v1/query", headers=bearer(make_token(email)), json={
+            "question": "x", "conversation_id": "8a1b6c2e-3f4d-4e5a-9b8c-7d6e5f4a3b2c",
+            "person": "someone-else"})
+        seen.append(g.seen)
+    ana, bob, ana_again = seen
+    assert ana["user_id"] == bob["user_id"] == "demo"
+    assert ana["person"] != bob["person"] and ana["person"] == ana_again["person"]
+    assert "someone-else" not in (ana["person"], bob["person"])       # the body can't choose it
+    assert "ana" not in ana["person"]

@@ -12,7 +12,6 @@ Before a question runs we RESERVE its highest expected cost; afterwards we repla
 real cost. Without this, 10 questions sent at the same moment would all pass the same check.
 
 Redis down → no questions (fail closed). Memory and cache are optional; the spending limit isn't."""
-import hashlib
 import logging
 import secrets
 import time
@@ -89,12 +88,6 @@ def limits_for(identity: Identity, s: Settings) -> Limits:
     return Limits(s.requests_per_minute, s.questions_per_minute, _micro(s.user_daily_usd))
 
 
-def _person(identity: Identity) -> str:
-    """Hashed: no email addresses in Redis or in the logs."""
-    who = f"email:{identity.email}" if identity.email else f"key:{identity.key_id}"
-    return hashlib.sha256(who.encode()).hexdigest()[:24]
-
-
 def _today() -> str:
     return time.strftime("%Y-%m-%d", time.gmtime())          # a new day starts at 00:00 UTC
 
@@ -127,7 +120,7 @@ def _admit(person: str, keys: list[str], args: list[int]) -> None:
 def limit_requests(identity: Identity = Depends(current_identity),
                    s: Settings = Depends(get_settings)) -> None:
     """For every logged-in endpoint."""
-    person = _person(identity)
+    person = identity.person
     _admit(person, [f"{PREFIX}:req:{person}"], [limits_for(identity, s).requests_per_minute])
 
 
@@ -162,7 +155,7 @@ def _spend_keys(person: str) -> list[str]:
 
 
 def reserve_question(identity: Identity, s: Settings) -> Quota:
-    person, limits = _person(identity), limits_for(identity, s)
+    person, limits = identity.person, limits_for(identity, s)
     spend = _spend_keys(person)
     reserve = _micro(s.question_reserve_usd)
     _admit(person, [f"{PREFIX}:q:{person}", *spend],
@@ -174,7 +167,7 @@ def credit(identity: Identity, s: Settings) -> dict:
     """Today's credit in dollars: this person's own and the whole app's (the UI shows both).
     used_up = this one is too low for another question, so the next question would be refused."""
     my_cap, app_cap = limits_for(identity, s).daily_micro_usd, _micro(s.app_daily_usd)
-    mine, everyone = (int(v or 0) for v in get_redis().mget(_spend_keys(_person(identity))))
+    mine, everyone = (int(v or 0) for v in get_redis().mget(_spend_keys(identity.person)))
     reserve = _micro(s.question_reserve_usd)
 
     def usd(cap: int, used: int) -> dict:

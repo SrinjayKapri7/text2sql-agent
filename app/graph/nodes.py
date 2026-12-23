@@ -181,10 +181,10 @@ def _history_text(history: list[dict]) -> str:
 
 
 def remember(state: AgentState) -> dict:
-    """Follow-up → standalone question, using only THIS user's THIS conversation."""
+    """Follow-up → standalone question, using only THIS person's THIS conversation."""
     raw = state["question"]
-    user_id, conv = state.get("user_id"), state.get("conversation_id")
-    history = load_history(user_id, conv) if user_id and conv else []
+    person, conv = state.get("person"), state.get("conversation_id")
+    history = load_history(person, conv) if person and conv else []
     if not history:
         return {"raw_question": raw}
 
@@ -198,8 +198,8 @@ def remember(state: AgentState) -> dict:
         # new text built from several turns → screen it again (split prompt-injection across turns)
         reason = check_input(question)
         if reason:
-            log_query(user_id=user_id, question=question, sql="", status="blocked",
-                      error=f"input guardrail (rewritten follow-up): {reason}")
+            log_query(user_id=state.get("user_id", "anonymous"), question=question, sql="",
+                      status="blocked", error=f"input guardrail (rewritten follow-up): {reason}")
             return {"raw_question": raw, "error": f"blocked: {reason}"}
     return {"question": question, "raw_question": raw}
 
@@ -237,9 +237,9 @@ def save(state: AgentState) -> dict:
     """After a successful answer: remember the turn; cache it if it came from the agent."""
     if state.get("error"):
         return {}
-    user_id, conv = state.get("user_id"), state.get("conversation_id")
-    if user_id and conv:
-        save_turn(user_id, conv, state["question"], state.get("sql", ""))
+    person, conv = state.get("person"), state.get("conversation_id")
+    if person and conv:
+        save_turn(person, conv, state["question"], state.get("sql", ""))
     if state.get("use_cache") and state.get("cache_scope") and not state.get("cache_hit"):
         try:
             answer = {

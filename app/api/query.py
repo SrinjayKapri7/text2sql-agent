@@ -42,11 +42,13 @@ class QueryRequest(BaseModel):
     conversation_id: UUID | None = None      # UI makes one per chat; None → no memory
 
 
-def agent_input(body: QueryRequest, user_id: str | None) -> dict[str, Any]:
-    """user_id always from the token/key; memory is keyed by user_id + conversation_id."""
+def agent_input(body: QueryRequest, identity: Identity) -> dict[str, Any]:
+    """Who is asking always comes from the token/key, never from the body.
+    user_id = which rows they may see (RLS). person = whose chat memory this is."""
     return {
         "question": body.question,
-        "user_id": user_id,
+        "user_id": identity.user_id,
+        "person": identity.person if identity.user_id else None,
         "conversation_id": str(body.conversation_id) if body.conversation_id else None,
         "use_cache": True,
     }
@@ -65,14 +67,14 @@ def question_quota(body: QueryRequest, identity: Identity = Depends(current_iden
     return reserve_question(identity, s)
 
 
-def run_config(body: QueryRequest, user_id: str | None,
+def run_config(body: QueryRequest, identity: Identity,
                meter: CostMeter | None = None) -> tuple[str | None, dict[str, Any]]:
     """Langfuse trace for this answer: id chosen up front (for 👍/👎), one chat = one session."""
     trace_id = new_trace_id()
-    if trace_id:
-        remember_owner(trace_id, user_id)           # only this user may rate this answer
+    if trace_id and identity.user_id:
+        remember_owner(trace_id, identity.person)       # only this person may rate this answer
     session = str(body.conversation_id) if body.conversation_id else None
-    config = graph_config(trace_id, user_id=user_id, session_id=session, tags=["api"])
+    config = graph_config(trace_id, user_id=identity.user_id, session_id=session, tags=["api"])
     if meter:                                       # adds up the cost of every LLM call
         config["callbacks"] = [*config.get("callbacks", []), meter]
     return trace_id, config
@@ -106,11 +108,11 @@ def to_response(state: dict[str, Any], trace_id: str | None = None) -> dict[str,
 
 
 @router.post("/query")
-def query(body: QueryRequest, user_id: str | None = Depends(current_user),
+def query(body: QueryRequest, identity: Identity = Depends(current_identity),
           quota: Quota = Depends(question_quota)) -> dict:
-    trace_id, config = run_config(body, user_id, quota.meter)
+    trace_id, config = run_config(body, identity, quota.meter)
     try:
-        state = get_graph().invoke(agent_input(body, user_id), config=config)
+        state = get_graph().invoke(agent_input(body, identity), config=config)
     except Exception:
         log.exception("agent failed")
         raise HTTPException(status_code=502, detail=SERVER_MESSAGE)
@@ -121,14 +123,14 @@ def query(body: QueryRequest, user_id: str | None = Depends(current_user),
 
 @router.post("/query/stream", response_class=EventSourceResponse)
 def query_stream(body: QueryRequest,
-                 user_id: str | None = Depends(current_user),
+                 identity: Identity = Depends(current_identity),
                  quota: Quota = Depends(question_quota)) -> Iterator[ServerSentEvent]:
-    trace_id, config = run_config(body, user_id, quota.meter)
+    trace_id, config = run_config(body, identity, quota.meter)
     state: dict[str, Any] = {}
     finished = False
     try:
         for mode, chunk in get_graph().stream(
-            agent_input(body, user_id),
+            agent_input(body, identity),
             config=config,
             stream_mode=["updates", "values"],
         ):

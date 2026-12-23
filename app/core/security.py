@@ -29,6 +29,14 @@ class Identity:
     email: str | None = None      # only for JWT (web UI) users
     key_id: str | None = None     # only for API keys: a hash, never the key itself
 
+    @property
+    def person(self) -> str:
+        """One code per Google email or API key: whose limits, chat memory and votes these are.
+        NOT user_id: that is the access level, and all visitors share 'demo'.
+        Hashed, so no email address ends up in Redis or in the logs."""
+        who = f"email:{self.email}" if self.email else f"key:{self.key_id}"
+        return hashlib.sha256(who.encode()).hexdigest()[:24]
+
 
 def _unauthorized(detail: str = "Invalid or missing credentials") -> HTTPException:
     return HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=detail,

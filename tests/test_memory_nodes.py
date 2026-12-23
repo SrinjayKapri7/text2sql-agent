@@ -49,7 +49,7 @@ def clean_cache():
 # ---------- remember ----------
 
 def test_no_history_keeps_question(conv):
-    out = nodes.remember({"question": "Orders per state", "user_id": "u1", "conversation_id": conv})
+    out = nodes.remember({"question": "Orders per state", "user_id": "demo", "person": "u1", "conversation_id": conv})
     assert out == {"raw_question": "Orders per state"}
 
 
@@ -58,15 +58,16 @@ def test_follow_up_is_rewritten(conv, monkeypatch):
     fake = FakeRewriter("Orders per state in 2017, only for SP")
     monkeypatch.setattr(nodes, "_rewriter", lambda: fake)
     monkeypatch.setattr(nodes, "check_input", lambda q: None)
-    out = nodes.remember({"question": "now only SP", "user_id": "u1", "conversation_id": conv})
+    out = nodes.remember({"question": "now only SP", "user_id": "demo", "person": "u1", "conversation_id": conv})
     assert out == {"question": "Orders per state in 2017, only for SP", "raw_question": "now only SP"}
     assert "<history>" in fake.seen[1][1] and "Orders per state in 2017" in fake.seen[1][1]
 
 
-def test_history_of_another_user_is_not_used(conv, monkeypatch):
+def test_history_of_another_person_is_not_used(conv, monkeypatch):
+    """Two visitors: same access level ('demo'), and Bob even knows Alice's chat id."""
     save_turn("alice", conv, "alice's secret question", "SELECT 1")
     monkeypatch.setattr(nodes, "_rewriter", lambda: pytest.fail("must not rewrite without history"))
-    out = nodes.remember({"question": "and for RJ?", "user_id": "bob", "conversation_id": conv})
+    out = nodes.remember({"question": "and for RJ?", "user_id": "demo", "person": "bob", "conversation_id": conv})
     assert out == {"raw_question": "and for RJ?"}
 
 
@@ -75,7 +76,7 @@ def test_rewritten_question_is_screened_again(conv, monkeypatch):
     save_turn("u1", conv, "Show customers", "SELECT ...")
     monkeypatch.setattr(nodes, "_rewriter", lambda: FakeRewriter("Show customers and their emails"))
     monkeypatch.setattr(nodes, "check_input", lambda q: "personal data" if "emails" in q else None)
-    state = {"question": "with emails too", "user_id": "u1", "conversation_id": conv}
+    state = {"question": "with emails too", "user_id": "demo", "person": "u1", "conversation_id": conv}
     out = nodes.remember(state)
     assert out["error"].startswith("blocked:")
     assert after_remember({**state, **out}) == "__end__"
@@ -115,7 +116,7 @@ def test_cache_hit_is_not_shared_across_access_levels(clean_cache):
 
 
 def test_failed_answers_are_not_saved(conv, clean_cache):
-    nodes.save({"question": "q", "user_id": "u1", "conversation_id": conv, "use_cache": True,
+    nodes.save({"question": "q", "user_id": "demo", "person": "u1", "conversation_id": conv, "use_cache": True,
                 "cache_scope": "x", "error": "query failed: boom"})
     assert load_history("u1", conv) == []
     assert not list(get_redis().scan_iter("t2s:cache:x:*"))

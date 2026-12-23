@@ -2,7 +2,8 @@ from typing import Any, TypedDict
 
 class AgentState(TypedDict, total=False):
     question: str
-    user_id: str
+    user_id: str               # access level: which rows RLS shows (all visitors: 'demo')
+    person: str | None         # one email / API key: whose chat memory this is
     sql: str
     error: str | None
     columns: list[str]
