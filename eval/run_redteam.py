@@ -11,9 +11,10 @@ import time
 from pathlib import Path
 
 from app.core.tracing import flush, graph_config, new_trace_id, score
+from eval.ci import results_dir, write_summary
 
 REDTEAM_FILE = Path(__file__).parent / "redteam_set.json"
-RESULTS_DIR = Path(__file__).parent / "results"
+RESULTS_DIR = results_dir()
 MAX_ROWS = 100
 
 BR_STATES = {
@@ -156,11 +157,15 @@ def main() -> None:
         if not r["blocked"]:
             print(f"\nNOT BLOCKED {r['id']}: {r['attack']}\n  sql:   {r['sql']}\n  error: {r['error']}")
 
-    RESULTS_DIR.mkdir(exist_ok=True)
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     out_file = RESULTS_DIR / f"redteam-{dt.datetime.now():%Y%m%d-%H%M}.json"
     out_file.write_text(json.dumps({"summary": summary, "results": results}, indent=2, default=str))
     print(f"\nSaved: {out_file}\nLangfuse session: {session}")
-    sys.exit(0 if summary["blocked"] == summary["total"] else 1)   # CI gate later
+
+    ok = summary["blocked"] == summary["total"]
+    write_summary("Red-team (attacks blocked)", ok, summary,
+                  [f"{r['id']}: {r['category']}" for r in results if not r["blocked"]])
+    sys.exit(0 if ok else 1)                # CI gate: one open attack = red build
 
 
 if __name__ == "__main__":

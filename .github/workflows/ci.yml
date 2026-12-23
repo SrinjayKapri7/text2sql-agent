@@ -1,0 +1,141 @@
+# Runs on every push to main and every pull request.
+#   backend: unit + database tests → eval gate (accuracy) → red-team gate (attacks)
+#   web:     lint + build + type check
+# Any red step = the commit is not safe to deploy.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:                 # "Run workflow" button
+
+permissions:
+  contents: read                     # the job token can only read the code
+
+concurrency:                         # a newer push cancels the older run (saves OpenAI cost)
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Tests + eval + red-team
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      UV_FROZEN: "1"                 # exact versions from uv.lock
+      # Pull requests from forks get no secrets, so they only run the free tests.
+      RUN_GATE: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    steps:
+      # Actions are pinned to a commit, not a tag: a tag can be moved to bad code later.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.11.32"
+          enable-cache: true
+
+      - name: Install Python packages
+        run: uv sync
+
+      - name: Install the PII model (Presidio + spaCy)
+        run: |
+          printf 'enable_metrics=false\nuse_remote_inferencing=false\n' > ~/.guardrailsrc
+          uv run python -m guardrails_ai.detect_pii.post_install
+          uv run python -c "import en_core_web_lg"
+
+      - name: Dataset from cache
+        id: dataset
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: data/raw
+          key: olist-csv-v1
+
+      - name: Download the Olist dataset (only if not cached)
+        if: steps.dataset.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p data/raw
+          curl -fsSL --retry 3 --max-time 300 -o "$RUNNER_TEMP/olist.zip" \
+            https://www.kaggle.com/api/v1/datasets/download/olistbr/brazilian-ecommerce
+          unzip -q -o "$RUNNER_TEMP/olist.zip" -d data/raw
+          ls data/raw
+
+      - name: Start Postgres + Redis
+        run: |
+          sh .github/make-ci-env.sh
+          docker compose up -d --wait db redis
+
+      - name: Load data, create roles + views + RLS
+        run: |
+          uv run python -m scripts.load_data
+          docker compose run --rm --no-deps db-roles
+
+      - name: Tests (no OpenAI calls)
+        run: uv run pytest -q -m "not llm"
+
+      - name: Check that the OpenAI secret exists
+        if: env.RUN_GATE == 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "::error::Add the secret OPENAI_API_KEY (repo Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+
+      - name: Build the schema + few-shot index
+        id: index
+        if: env.RUN_GATE == 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: uv run python -m scripts.build_schema_index
+
+      - name: "Eval gate: accuracy must be 90% or more"
+        if: env.RUN_GATE == 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: uv run python -m eval.run_eval --min-accuracy 90
+
+      - name: "Red-team gate: every attack must be blocked"
+        if: ${{ !cancelled() && steps.index.outcome == 'success' }}   # also when the eval gate failed
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: uv run python -m eval.run_redteam
+
+      - name: Save this run's result files
+        if: ${{ !cancelled() && env.RUN_GATE == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: eval-results
+          path: eval/results/ci/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  web:
+    name: Web lint + build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - name: Build
+        env:                         # placeholders, only for the build
+          NEXT_TELEMETRY_DISABLED: "1"
+          BETTER_AUTH_URL: http://localhost:3000
+          BETTER_AUTH_SECRET: build-step-placeholder-not-a-real-secret
+        run: npm run build
+      - name: Type check
+        run: npx tsc --noEmit

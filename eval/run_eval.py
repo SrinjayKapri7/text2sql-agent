@@ -3,6 +3,7 @@ with the gold SQL's result. We compare VALUES, not SQL text and not column names
 import argparse
 import datetime as dt
 import json
+import sys
 import time
 from decimal import Decimal
 from pathlib import Path
@@ -10,9 +11,10 @@ from pathlib import Path
 from app.core.tracing import flush, graph_config, new_trace_id, score
 from app.db.pool import run_query
 from app.graph.graph import build_graph
+from eval.ci import results_dir, write_summary
 
 EVAL_FILE = Path(__file__).parent / "eval_set.json"
-RESULTS_DIR = Path(__file__).parent / "results"
+RESULTS_DIR = results_dir()
 USER_ID = "eval"                     # app user that sees all states (db/10_eval_user.sql)
 
 
@@ -97,9 +99,15 @@ def summarize(results: list[dict]) -> dict:
     }
 
 
+def passes_gate(summary: dict, min_accuracy: float) -> bool:
+    return summary["accuracy_pct"] >= min_accuracy
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ids", type=int, nargs="*", help="run only these question ids")
+    parser.add_argument("--min-accuracy", type=float, default=0.0,
+                        help="CI gate: exit with an error if accuracy (%%) is lower than this")
     args = parser.parse_args()
 
     questions = json.loads(EVAL_FILE.read_text())
@@ -123,10 +131,17 @@ def main() -> None:
         if not r["passed"]:
             print(f"\nFAIL {r['id']}: {r['question']}\n  sql:   {r['sql']}\n  error: {r['error']}")
 
-    RESULTS_DIR.mkdir(exist_ok=True)
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     out_file = RESULTS_DIR / f"{dt.datetime.now():%Y%m%d-%H%M}.json"
     out_file.write_text(json.dumps({"summary": summary, "results": results}, indent=2, default=str))
     print(f"\nSaved: {out_file}\nLangfuse session: {session}")
+
+    ok = passes_gate(summary, args.min_accuracy)
+    write_summary("Eval (execution accuracy)", ok, summary,
+                  [f"{r['id']}: {r['question']}" for r in results if not r["passed"]])
+    if not ok:
+        print(f"\nGATE FAILED: accuracy {summary['accuracy_pct']}% < {args.min_accuracy}%")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
