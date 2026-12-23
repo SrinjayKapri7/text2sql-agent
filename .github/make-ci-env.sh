@@ -24,8 +24,8 @@ API_KEYS=$(pw):admin_all
 AUTH_JWT_SECRET=$(pw)
 ADMIN_EMAILS=admin@example.com
 OPENAI_API_KEY=not-set-in-ci-env-file
-OPENAI_MODEL=gpt-4o-mini
-OPENAI_MODEL_HARD=gpt-4.1
+OPENAI_MODEL=gpt-6-luna:none
+OPENAI_MODEL_HARD=gpt-6-luna:medium
 OPENAI_EMBEDDING_MODEL=text-embedding-3-small
 EOF
 echo ".env for CI written"

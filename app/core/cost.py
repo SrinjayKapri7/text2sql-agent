@@ -22,6 +22,7 @@ EMBEDDINGS_MICRO_USD = 3            # question ≤ 500 characters: always less t
 
 def price_of(model: str) -> tuple[float, float]:
     """'gpt-4.1-2025-04-14' → the price of 'gpt-4.1' (but 'gpt-4.1-mini' is another model)."""
+    model = model.partition(":")[0]                  # 'gpt-6-luna:medium' (our .env style) → name only
     for name, price in PRICES.items():
         if model == name or model.startswith(f"{name}-20"):
             return price

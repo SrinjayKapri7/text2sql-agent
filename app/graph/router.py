@@ -2,10 +2,10 @@
 from functools import lru_cache
 from typing import Literal
 
-from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
+from app.core.llm import chat_model
 from app.graph.prompt_store import get_prompt
 
 Route = Literal["easy", "hard", "off_topic"]
@@ -23,10 +23,7 @@ class RouteDecision(BaseModel):
 
 @lru_cache
 def _router_llm():
-    s = get_settings()
-    return ChatOpenAI(                     # the cheap model decides; it is a small task
-        model=s.openai_model, api_key=s.openai_api_key, temperature=0, max_tokens=500,
-    ).with_structured_output(RouteDecision)
+    return chat_model(get_settings().openai_model, max_tokens=500).with_structured_output(RouteDecision)
 
 
 def classify(question: str) -> RouteDecision:
@@ -38,6 +35,6 @@ def classify(question: str) -> RouteDecision:
 
 
 def model_for(route: str) -> str:
-    """hard → strong model; everything else → cheap model."""
+    """hard → the model that thinks first; everything else → the direct one."""
     s = get_settings()
     return s.openai_model_hard if route == "hard" else s.openai_model

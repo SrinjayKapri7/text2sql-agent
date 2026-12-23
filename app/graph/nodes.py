@@ -3,10 +3,10 @@ import logging
 from functools import lru_cache
 
 from fastapi.encoders import jsonable_encoder
-from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
+from app.core.llm import chat_model
 from app.db.audit import log_query, run_logged
 from app.db.pool import run_query
 from app.graph.guardrails import check_input
@@ -34,14 +34,8 @@ MAX_ATTEMPTS = 3   # 1 first try + 2 retries
 
 @lru_cache
 def _llm(model: str):
-    """One cached client per model name (cheap model for easy, strong model for hard)."""
-    s = get_settings()
-    return ChatOpenAI(
-        model=model,
-        api_key=s.openai_api_key,
-        temperature=0,
-        max_tokens=2000,                   # no real query is longer: caps the price of one call
-    ).with_structured_output(SQLOutput)
+    """One cached client per model setting (easy: answers directly, hard: thinks first)."""
+    return chat_model(model, max_tokens=2000).with_structured_output(SQLOutput)
 
 
 def generate_sql(state: AgentState) -> dict:
@@ -97,10 +91,7 @@ class TablePick(BaseModel):
 
 @lru_cache
 def _picker():
-    s = get_settings()
-    return ChatOpenAI(
-        model=s.openai_model, api_key=s.openai_api_key, temperature=0, max_tokens=500,
-    ).with_structured_output(TablePick)
+    return chat_model(get_settings().openai_model, max_tokens=500).with_structured_output(TablePick)
 
 
 def pick_tables(state: AgentState) -> dict:
@@ -168,10 +159,7 @@ class Standalone(BaseModel):
 
 @lru_cache
 def _rewriter():
-    s = get_settings()
-    return ChatOpenAI(                     # cheap model: small rewriting task
-        model=s.openai_model, api_key=s.openai_api_key, temperature=0, max_tokens=500,
-    ).with_structured_output(Standalone)
+    return chat_model(get_settings().openai_model, max_tokens=500).with_structured_output(Standalone)
 
 
 def _history_text(history: list[dict]) -> str:

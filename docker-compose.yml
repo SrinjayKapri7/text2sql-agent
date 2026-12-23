@@ -32,8 +32,8 @@ x-api-env: &api-env              # listed one by one, so the API never gets the 
   POSTGRES_AUTH_PASSWORD: ${POSTGRES_AUTH_PASSWORD}
   REDIS_URL: redis://:${REDIS_PASSWORD:?set it in .env}@redis:6379/0
   OPENAI_API_KEY: ${OPENAI_API_KEY}
-  OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
-  OPENAI_MODEL_HARD: ${OPENAI_MODEL_HARD:-gpt-4.1}
+  OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna:none}
+  OPENAI_MODEL_HARD: ${OPENAI_MODEL_HARD:-gpt-6-luna:medium}
   OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
   API_KEYS: ${API_KEYS}
   AUTH_JWT_SECRET: ${AUTH_JWT_SECRET}

@@ -49,8 +49,8 @@ DOCS: list[tuple[str, str, str]] = [
     # ---------- products ----------
     ("products", "", "Products. One row per product. No product names or prices here (price is in order_items). Join order_items on product_id."),
     ("products", "product_id", "Product key. Join order_items.product_id."),
-    ("products", "product_category_name", "Category name in Portuguese. Prefer product_category_name_english."),
-    ("products", "product_category_name_english", "Category name in English, e.g. health_beauty, bed_bath_table. Use for category questions."),
+    ("products", "product_category_name", "Category name in Portuguese. NULL = the product has no category. To show or group categories, use product_category_name_english."),
+    ("products", "product_category_name_english", "Category name in English, e.g. health_beauty, bed_bath_table. Use to show, group or filter categories. Also NULL when a category exists but has no English translation, so never use it to find products without a category."),
     ("products", "product_name_length", "Number of characters in the product name."),
     ("products", "product_description_length", "Number of characters in the product description."),
     ("products", "product_photos_qty", "Number of product photos."),

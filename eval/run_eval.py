@@ -8,6 +8,7 @@ import time
 from decimal import Decimal
 from pathlib import Path
 
+from app.core.config import get_settings
 from app.core.tracing import flush, graph_config, new_trace_id, score
 from app.db.pool import run_query
 from app.graph.graph import build_graph
@@ -124,6 +125,8 @@ def main() -> None:
               f"route={r['route']} attempts={r['attempts']} {r['seconds']}s")
 
     summary = summarize(results)
+    s = get_settings()                      # which models produced these numbers
+    summary |= {"model": s.openai_model, "model_hard": s.openai_model_hard}
     score("eval-accuracy-pct", summary["accuracy_pct"], session_id=session)
     flush()                                 # a script ends right away: send everything first
     print("\n" + json.dumps(summary, indent=2))

@@ -35,7 +35,7 @@ EXAMPLES: list[tuple[str, str]] = [
 
     ("Average delivery time in days per customer state",
      "SELECT c.customer_state, "
-     "ROUND(AVG(EXTRACT(EPOCH FROM (o.order_delivered_customer_date - o.order_purchase_timestamp)) / 86400)::numeric, 1) AS avg_days "
+     "ROUND(AVG(EXTRACT(EPOCH FROM (o.order_delivered_customer_date - o.order_purchase_timestamp)) / 86400)::numeric, 2) AS avg_days "
      "FROM orders o JOIN customers c ON c.customer_id = o.customer_id "
      "WHERE o.order_delivered_customer_date IS NOT NULL "
      "GROUP BY c.customer_state ORDER BY avg_days DESC"),

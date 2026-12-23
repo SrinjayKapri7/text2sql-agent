@@ -17,8 +17,8 @@ class Settings(BaseSettings):
     api_keys: SecretStr  # comma-separated "key:user_id" pairs, e.g. "k1:admin_all,k2:sp_manager"
 
     openai_api_key: SecretStr
-    openai_model: str = "gpt-4o-mini"          # cheap model: router, picker, guard, easy SQL
-    openai_model_hard: str = "gpt-4.1"         # stronger model: hard SQL only
+    openai_model: str = "gpt-6-luna:none"         # guard, router, picker, easy SQL
+    openai_model_hard: str = "gpt-6-luna:medium"  # hard SQL: thinks first (app/core/llm.py)
     postgres_audit_user: str
     postgres_audit_password: SecretStr
     openai_embedding_model: str = "text-embedding-3-small"
