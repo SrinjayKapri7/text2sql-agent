@@ -11,6 +11,8 @@ import { Feedback } from "./feedback";
 import { ResultChart } from "./result-chart";
 
 type Me = { user_id: string | null; email: string | null; states: string[] };
+type Money = { left_usd: number; limit_usd: number; used_up: boolean };
+type Usage = { you: Money; app: Money };      // today's credit in dollars
 type Step = { node: string; label: string };
 type Result = { trace_id?: string | null } & (   // null when tracing is off → no 👍/👎
   | {
@@ -41,12 +43,23 @@ function accessText(me: Me): string {
   return `Demo access: ${me.states.join(", ")} only (row-level security)`;
 }
 
+// one question costs a fraction of a cent → 3 decimals, or the number would hardly move
+const moneyText = (m: Money) => `$${m.left_usd.toFixed(3)} of $${m.limit_usd.toFixed(2)} left`;
+
+function creditText(u: Usage): string {
+  const both = `Your free credit today: ${moneyText(u.you)} · Whole app: ${moneyText(u.app)}`;
+  if (u.app.used_up) return `${both}. The app's budget for all visitors is used up, it resets at midnight UTC.`;
+  if (u.you.used_up) return `${both}. Your credit is used up, it resets at midnight UTC.`;
+  return both;
+}
+
 export function Chat({ name }: { name: string }) {
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [usage, setUsage] = useState<Usage | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const nextId = useRef(1);
   // one id per chat: the backend keys chat memory by (your user, this id)
@@ -58,6 +71,14 @@ export function Chat({ name }: { name: string }) {
       .then(setMe)
       .catch(() => setMe(null));
   }, []);
+
+  useEffect(() => {
+    if (busy) return;                       // on page load, and again after every answer
+    fetch("/api/usage")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setUsage)
+      .catch(() => setUsage(null));         // unknown → show nothing
+  }, [busy]);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth" });   // braces: return nothing to React
@@ -83,6 +104,13 @@ export function Chat({ name }: { name: string }) {
       if (r.status === 401) {
         router.push("/login");
         return;
+      }
+      if (r.status === 429 || r.status === 503) {              // too fast, or today's limit is used up
+        const message = (await r.json().catch(() => null))?.message;
+        if (typeof message === "string") {
+          update(id, (t) => ({ ...t, result: { status: "error", message } }));
+          return;
+        }
       }
       if (!r.ok || !r.body) throw new Error();
       for await (const ev of readSse(r.body)) {
@@ -123,6 +151,11 @@ export function Chat({ name }: { name: string }) {
             Signed in as {me?.email ?? name}
             {me && <> · {accessText(me)}</>}
           </p>
+          {usage && (
+            <p className={`text-xs ${usage.you.used_up || usage.app.used_up ? "text-amber-700" : "text-zinc-600"}`}>
+              {creditText(usage)}
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-4">
           <button

@@ -38,6 +38,16 @@ class Settings(BaseSettings):
     cache_max_entries: int = 200               # per access scope; oldest dropped first
     feedback_ttl_s: int = 24 * 60 * 60         # an answer can be rated 👍/👎 for 24 h
 
+    # Limits (app/core/limits.py). Visitors = everyone who logs in with Google.
+    requests_per_minute: int = 60              # any /v1 call, per person
+    questions_per_minute: int = 10
+    user_daily_usd: float = 0.25               # one visitor, per day
+    app_daily_usd: float = 3.00                # everybody together, per day
+    trusted_requests_per_minute: int = 300     # ADMIN_EMAILS + API keys (load test)
+    trusted_questions_per_minute: int = 120
+    trusted_daily_usd: float = 2.00
+    question_reserve_usd: float = 0.02         # blocked while a question runs, then the real cost
+
     # Langfuse tracing (keys empty → tracing off). PII is masked before export.
     langfuse_public_key: SecretStr | None = None
     langfuse_secret_key: SecretStr | None = None

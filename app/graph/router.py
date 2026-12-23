@@ -25,7 +25,7 @@ class RouteDecision(BaseModel):
 def _router_llm():
     s = get_settings()
     return ChatOpenAI(                     # the cheap model decides; it is a small task
-        model=s.openai_model, api_key=s.openai_api_key, temperature=0,
+        model=s.openai_model, api_key=s.openai_api_key, temperature=0, max_tokens=500,
     ).with_structured_output(RouteDecision)
 
 

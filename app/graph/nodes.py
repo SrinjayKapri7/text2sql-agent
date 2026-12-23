@@ -40,6 +40,7 @@ def _llm(model: str):
         model=model,
         api_key=s.openai_api_key,
         temperature=0,
+        max_tokens=2000,                   # no real query is longer: caps the price of one call
     ).with_structured_output(SQLOutput)
 
 
@@ -98,7 +99,7 @@ class TablePick(BaseModel):
 def _picker():
     s = get_settings()
     return ChatOpenAI(
-        model=s.openai_model, api_key=s.openai_api_key, temperature=0,
+        model=s.openai_model, api_key=s.openai_api_key, temperature=0, max_tokens=500,
     ).with_structured_output(TablePick)
 
 
@@ -169,7 +170,7 @@ class Standalone(BaseModel):
 def _rewriter():
     s = get_settings()
     return ChatOpenAI(                     # cheap model: small rewriting task
-        model=s.openai_model, api_key=s.openai_api_key, temperature=0,
+        model=s.openai_model, api_key=s.openai_api_key, temperature=0, max_tokens=500,
     ).with_structured_output(Standalone)
 
 

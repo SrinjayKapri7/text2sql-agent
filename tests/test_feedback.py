@@ -8,7 +8,7 @@ from redis import RedisError
 from app.api import feedback as feedback_api
 from app.api import query as query_api
 from app.core import tracing
-from app.core.security import current_user
+from app.core.security import Identity, current_identity
 from app.main import app
 from app.memory import trace_owner
 from app.memory.redis_client import get_redis
@@ -33,7 +33,7 @@ def lf(monkeypatch):
 def as_user():
     """Client logged in as the given app user."""
     def use(user_id):
-        app.dependency_overrides[current_user] = lambda: user_id
+        app.dependency_overrides[current_identity] = lambda: Identity(user_id, key_id="test")
         return TestClient(app)
     yield use
     app.dependency_overrides.clear()

@@ -34,7 +34,7 @@ class GuardVerdict(BaseModel):
 def _guard_llm():
     s = get_settings()
     return ChatOpenAI(
-        model=s.openai_model, api_key=s.openai_api_key, temperature=0,
+        model=s.openai_model, api_key=s.openai_api_key, temperature=0, max_tokens=500,
     ).with_structured_output(GuardVerdict)
 
 

@@ -9,7 +9,10 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 
-from app.core.security import current_user
+from app.core.config import Settings, get_settings
+from app.core.cost import CostMeter
+from app.core.limits import Quota, reserve_question
+from app.core.security import Identity, current_identity, current_user
 from app.core.tracing import graph_config, new_trace_id
 from app.memory.trace_owner import remember_owner
 
@@ -55,13 +58,24 @@ def get_graph():
     return build_graph()
 
 
-def run_config(body: QueryRequest, user_id: str | None) -> tuple[str | None, dict[str, Any]]:
+def question_quota(body: QueryRequest, identity: Identity = Depends(current_identity),
+                   s: Settings = Depends(get_settings)) -> Quota:
+    """429 before anything runs. `body` is here on purpose: an invalid question (422) stops first,
+    so it never costs the user anything."""
+    return reserve_question(identity, s)
+
+
+def run_config(body: QueryRequest, user_id: str | None,
+               meter: CostMeter | None = None) -> tuple[str | None, dict[str, Any]]:
     """Langfuse trace for this answer: id chosen up front (for 👍/👎), one chat = one session."""
     trace_id = new_trace_id()
     if trace_id:
         remember_owner(trace_id, user_id)           # only this user may rate this answer
     session = str(body.conversation_id) if body.conversation_id else None
-    return trace_id, graph_config(trace_id, user_id=user_id, session_id=session, tags=["api"])
+    config = graph_config(trace_id, user_id=user_id, session_id=session, tags=["api"])
+    if meter:                                       # adds up the cost of every LLM call
+        config["callbacks"] = [*config.get("callbacks", []), meter]
+    return trace_id, config
 
 
 def to_response(state: dict[str, Any], trace_id: str | None = None) -> dict[str, Any]:
@@ -92,21 +106,26 @@ def to_response(state: dict[str, Any], trace_id: str | None = None) -> dict[str,
 
 
 @router.post("/query")
-def query(body: QueryRequest, user_id: str | None = Depends(current_user)) -> dict:
-    trace_id, config = run_config(body, user_id)
+def query(body: QueryRequest, user_id: str | None = Depends(current_user),
+          quota: Quota = Depends(question_quota)) -> dict:
+    trace_id, config = run_config(body, user_id, quota.meter)
     try:
         state = get_graph().invoke(agent_input(body, user_id), config=config)
     except Exception:
         log.exception("agent failed")
         raise HTTPException(status_code=502, detail=SERVER_MESSAGE)
+    finally:
+        quota.settle()
     return to_response(state, trace_id)
 
 
 @router.post("/query/stream", response_class=EventSourceResponse)
 def query_stream(body: QueryRequest,
-                 user_id: str | None = Depends(current_user)) -> Iterator[ServerSentEvent]:
-    trace_id, config = run_config(body, user_id)
+                 user_id: str | None = Depends(current_user),
+                 quota: Quota = Depends(question_quota)) -> Iterator[ServerSentEvent]:
+    trace_id, config = run_config(body, user_id, quota.meter)
     state: dict[str, Any] = {}
+    finished = False
     try:
         for mode, chunk in get_graph().stream(
             agent_input(body, user_id),
@@ -123,9 +142,13 @@ def query_stream(body: QueryRequest,
                 if node == "cache" and (update or {}).get("cache_hit"):
                     step["label"] = "Found a saved answer"
                 yield ServerSentEvent(event="step", data=step)
+        finished = True
     except Exception:
+        finished = True
         log.exception("agent failed")
         yield ServerSentEvent(event="result", data={"status": "error", "message": SERVER_MESSAGE,
                                                     "trace_id": trace_id})
         return
+    finally:
+        quota.settle(finished=finished)             # False = the visitor closed the tab
     yield ServerSentEvent(event="result", data=to_response(state, trace_id))

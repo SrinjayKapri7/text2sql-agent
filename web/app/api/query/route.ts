@@ -44,6 +44,16 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Backend unreachable" }, { status: 502 });
   }
+  if (upstream.status === 429 || upstream.status === 503) {     // a limit: tell the user why
+    const detail = (await upstream.json().catch(() => null))?.detail;
+    const headers: Record<string, string> = {};
+    const retry = upstream.headers.get("Retry-After");
+    if (retry) headers["Retry-After"] = retry;
+    return NextResponse.json(
+      { error: "Limit reached", message: typeof detail?.message === "string" ? detail.message : undefined },
+      { status: upstream.status, headers },
+    );
+  }
   if (!upstream.ok || !upstream.body) {
     return NextResponse.json({ error: "Backend error" }, { status: 502 });
   }

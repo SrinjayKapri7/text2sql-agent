@@ -7,11 +7,12 @@ from pydantic import BaseModel, Field
 from redis import RedisError
 
 from app.core import tracing
+from app.core.limits import limit_requests
 from app.core.security import current_user
 from app.memory.trace_owner import is_owner
 
 log = logging.getLogger(__name__)
-router = APIRouter(prefix="/v1", dependencies=[Depends(current_user)])
+router = APIRouter(prefix="/v1", dependencies=[Depends(current_user), Depends(limit_requests)])
 
 SCORE_NAME = "user-feedback"
 

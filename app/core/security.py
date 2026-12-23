@@ -2,6 +2,7 @@
 - Web UI:  Authorization: Bearer <JWT>  (signed by our Next.js server after Google login)
 - Scripts: X-API-Key: <key>             (eval, Locust, curl)
 The user_id (RLS identity) always comes from the token/key, never from the request body."""
+import hashlib
 import re
 import secrets
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 class Identity:
     user_id: str | None           # None → RLS shows 0 rows (fail closed)
     email: str | None = None      # only for JWT (web UI) users
+    key_id: str | None = None     # only for API keys: a hash, never the key itself
 
 
 def _unauthorized(detail: str = "Invalid or missing credentials") -> HTTPException:
@@ -65,7 +67,8 @@ def current_identity(
         from app.db.users import resolve_user      # lazy: tests swap it, no DB needed
         return Identity(user_id=resolve_user(email), email=email)
     if key and any(secrets.compare_digest(key, valid) for valid in settings.api_key_list):
-        return Identity(user_id=settings.api_key_users[key])
+        return Identity(user_id=settings.api_key_users[key],
+                        key_id=hashlib.sha256(key.encode()).hexdigest()[:16])
     raise _unauthorized()
 
 
