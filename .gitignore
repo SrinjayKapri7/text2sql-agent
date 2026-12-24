@@ -5,3 +5,5 @@ __pycache__/
 data/raw/
 .pytest_cache/
 eval/results/ci/
+
+my_note.txt
