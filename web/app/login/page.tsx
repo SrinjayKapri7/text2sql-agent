@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { getAppUser } from "@/lib/auth";
@@ -20,6 +21,11 @@ export default async function LoginPage() {
         <div className="mt-6">
           <SignInButton />
         </div>
+        <p className="mt-4 text-xs text-zinc-500">
+          <Link href="/privacy" className="underline hover:text-zinc-900">
+            Privacy policy
+          </Link>
+        </p>
       </div>
     </main>
   );
