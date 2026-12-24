@@ -1,0 +1,22 @@
+ 1. Browser      you ask "How many orders were delivered?"
+ 2. Vercel       cookie OK? → makes a 5-minute token with your email
+ 3. Caddy (AWS)  HTTPS → passes it to FastAPI
+ 4. FastAPI      token OK? → email → admin or demo
+ 5. limits.py    credit left? → hold $0.02 in Redis, create a new meter
+ 6. query.py     puts the meter in config → starts the agent
+
+ 7. Agent
+      input guard    → OpenAI → on_llm_end +cost
+      chat memory    → only for follow-ups (LLM +cost)
+      cache          → found? → jump to step 8
+      router         → OpenAI → on_llm_end +cost
+      table picker   → OpenAI → on_llm_end +cost
+      write SQL      → OpenAI → on_llm_end +cost
+      validate SQL   → our code, free
+      run SQL        → Postgres, free (row-level security works here)
+      output guard   → our code, free
+ 8. Save         question + SQL in chat memory, answer in the cache
+
+ 9. limits.py    settle(): remove $0.02, add the real cost ($0.0003)
+10. FastAPI      sends the result → Vercel → browser
+11. Browser      shows the chart, then asks for the credit → $1.9997

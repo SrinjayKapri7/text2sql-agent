@@ -32,7 +32,7 @@ main() {
   docker compose stop api
   docker compose run --rm setup        # data (if missing) → roles + RLS → index. Never deletes data.
   docker compose up -d --remove-orphans --wait
-  docker image prune -f > /dev/null
+  docker image prune -af > /dev/null    # old versions: the disk is small, and GitHub still has them
   docker compose ps --format 'table {{.Name}}\t{{.Status}}'
 
   local host

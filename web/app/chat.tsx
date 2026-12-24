@@ -43,14 +43,44 @@ function accessText(me: Me): string {
   return `Demo access: ${me.states.join(", ")} only (row-level security)`;
 }
 
-// one question costs a fraction of a cent → 3 decimals, or the number would hardly move
-const moneyText = (m: Money) => `$${m.left_usd.toFixed(3)} of $${m.limit_usd.toFixed(2)} left`;
+// one question costs about $0.0003 → 4 decimals, or the number would hardly move
+const moneyText = (m: Money) => `$${m.left_usd.toFixed(4)} of $${m.limit_usd.toFixed(2)} left`;
 
 function creditText(u: Usage): string {
   const both = `Your free credit today: ${moneyText(u.you)} · Whole app: ${moneyText(u.app)}`;
   if (u.app.used_up) return `${both}. The app's budget for all visitors is used up, it resets at midnight UTC.`;
   if (u.you.used_up) return `${both}. Your credit is used up, it resets at midnight UTC.`;
   return both;
+}
+
+// The chat on screen survives a reload. sessionStorage = only this browser tab, gone when it closes.
+const STORE_KEY = "t2s-chat";
+const STORE_TURNS = 20;
+type Saved = { email: string; conversationId: string; turns: Turn[] };
+
+function loadChat(email: string): Saved | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) ?? "null") as Saved | null;
+    return saved?.email === email && saved.turns.length > 0 ? saved : null;   // never another person's chat
+  } catch {
+    return null;
+  }
+}
+
+function saveChat(chat: Saved) {
+  try {
+    sessionStorage.setItem(STORE_KEY, JSON.stringify({ ...chat, turns: chat.turns.slice(-STORE_TURNS) }));
+  } catch {
+    /* storage full or blocked: the chat still works, it just won't survive a reload */
+  }
+}
+
+function forgetChat() {
+  try {
+    sessionStorage.removeItem(STORE_KEY);
+  } catch {
+    /* nothing saved */
+  }
 }
 
 export function Chat({ name }: { name: string }) {
@@ -68,7 +98,15 @@ export function Chat({ name }: { name: string }) {
   useEffect(() => {
     fetch("/api/me")
       .then((r) => (r.ok ? r.json() : null))
-      .then(setMe)
+      .then((who: Me | null) => {
+        const saved = who?.email ? loadChat(who.email) : null;
+        if (saved && nextId.current === 1) {            // nothing asked yet since the reload
+          nextId.current = Math.max(...saved.turns.map((t) => t.id)) + 1;
+          setTurns(saved.turns);
+          setConversationId(saved.conversationId);      // same chat → follow-ups still work
+        }
+        setMe(who);
+      })
       .catch(() => setMe(null));
   }, []);
 
@@ -79,6 +117,11 @@ export function Chat({ name }: { name: string }) {
       .then(setUsage)
       .catch(() => setUsage(null));         // unknown → show nothing
   }, [busy]);
+
+  useEffect(() => {
+    if (busy || !me?.email) return;         // only finished answers
+    saveChat({ email: me.email, conversationId, turns });
+  }, [busy, me, conversationId, turns]);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth" });   // braces: return nothing to React
@@ -137,6 +180,7 @@ export function Chat({ name }: { name: string }) {
   }
 
   async function signOut() {
+    forgetChat();
     await authClient.signOut();
     router.push("/login");
     router.refresh();
