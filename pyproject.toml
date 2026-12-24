@@ -1,7 +1,7 @@
 [project]
 name = "text2sql-agent"
 version = "0.1.0"
-description = "Add your description here"
+description = "Ask a database questions in plain English: a secured, evaluated text-to-SQL agent"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

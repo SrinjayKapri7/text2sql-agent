@@ -1,0 +1,22 @@
+# HTTPS for the API. Caddy gets and renews the certificate by itself.
+{$SITE_HOST} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	# Only what the UI and the scripts need. /docs and /openapi.json stay private.
+	@api path /health /v1/*
+	handle @api {
+		request_body {
+			max_size 16KB
+		}
+		reverse_proxy api:8000 {
+			flush_interval -1 # live steps reach the browser at once
+		}
+	}
+	handle {
+		respond 404
+	}
+}

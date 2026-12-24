@@ -1,0 +1,49 @@
+# Extra settings for the server, on top of docker-compose.yml.
+# The server's .env has COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml, so there plain
+# `docker compose ...` uses both files.
+
+x-api-image: &api-image          # published by CI after all gates are green; never built on the server
+  image: ghcr.io/srinjaykapri7/text2sql-agent-api:${API_TAG:-live}
+  build: !reset null
+
+services:
+  api:
+    <<: *api-image
+    mem_limit: 1400m             # the server has 2 GB for everything
+
+  load-data:
+    <<: *api-image
+
+  setup:
+    <<: *api-image
+
+  web:                           # the UI runs on Vercel
+    profiles: [not-on-server]
+
+  caddy:                         # the only door from the internet: HTTPS in, API behind it
+    image: caddy:2-alpine
+    container_name: t2s-caddy
+    restart: unless-stopped
+    environment:
+      SITE_HOST: ${SITE_HOST:?set it in .env}
+    ports:
+      - "80:80"                  # certificate check + redirect to HTTPS
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data         # certificates: must survive a restart
+      - caddy_config:/config
+    networks: [front]            # cannot reach db or redis
+    depends_on:
+      api: { condition: service_healthy }
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  caddy_data:
+  caddy_config:

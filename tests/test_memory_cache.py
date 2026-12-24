@@ -92,6 +92,34 @@ def test_numbers_must_match(scope):
     assert lookup(scope, "top 5 categories by revenue", vec(4)) is not None
 
 
+@pytest.mark.parametrize("saved, asked", [
+    ("How many orders are from SP?", "How many orders are from RJ?"),
+    ("Which state has the most sellers?", "Which state has the fewest sellers?"),
+    ("How many orders were delivered?", "How many orders were not delivered?"),
+    ("How many orders were delivered?", "How many orders were canceled?"),
+    ("Orders in TO", "Orders in SP"),
+    ("How many orders are there?", "How many orders in TO?"),                      # TO = Tocantins
+    ("Revenue in March 2018", "Revenue in May 2018"),
+    ("Orders from sellers in SP to customers in RJ", "Orders from sellers in RJ to customers in SP"),
+    ("How many orders are there?", "How many orders are there per state?"),
+])
+def test_one_different_word_is_a_different_question(scope, saved, asked):
+    """Worst case: the embeddings are identical. The wrong answer must still never be served."""
+    store(scope, saved, vec(5), ANSWER)
+    assert lookup(scope, asked, vec(5)) is None
+    assert lookup(scope, saved, vec(5)) is not None
+
+
+@pytest.mark.parametrize("saved, asked", [
+    ("How many orders were delivered?", "Show me the number of delivered orders"),
+    ("Revenue per state in 2018", "What is the revenue by state in 2018?"),
+    ("Which 5 states have the most sellers?", "Give me the 5 states with the most sellers"),
+])
+def test_other_wording_still_hits(scope, saved, asked):
+    store(scope, saved, vec(6), ANSWER)
+    assert lookup(scope, asked, vec(6, noise=0.15)) is not None
+
+
 def test_scope_ignores_state_order():
     assert scope_for(["SP", "RJ", "MG"]) == scope_for(["MG", "SP", "RJ"])
     assert scope_for(["SP", "RJ"]) != scope_for(["SP", "RJ", "MG"])               # permission change

@@ -1,7 +1,8 @@
 # Runs on every push to main and every pull request.
 #   backend: unit + database tests → eval gate (accuracy) → red-team gate (attacks)
 #   web:     lint + build + type check
-# Any red step = the commit is not safe to deploy.
+#   image:   only when both are green (and only on main): build the API image and publish it.
+#            The server runs published images only → a red commit can never go live.
 name: CI
 
 on:
@@ -139,3 +140,35 @@ jobs:
         run: npm run build
       - name: Type check
         run: npx tsc --noEmit
+
+  image:
+    name: Publish API image
+    needs: [backend, web]                      # both green, or this job never starts
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write                          # only this job may publish
+    env:
+      IMAGE: ghcr.io/srinjaykapri7/text2sql-agent-api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          docker build \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            --label org.opencontainers.image.revision=${{ github.sha }} \
+            -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:live" .
+      - name: Smoke test (the image can load the whole agent)
+        run: docker run --rm --network none "$IMAGE:live" python -c "import app.api.query, app.graph.graph"
+      - name: Publish
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:live"
+          docker logout ghcr.io
