@@ -24,7 +24,10 @@ POPULAR = [
     "What is the total revenue per year?",
     "How many payments were made with each payment type?",
 ]
-STATES = ["SP", "RJ", "MG", "RS", "PR", "SC", "BA", "DF", "ES", "GO", "PE", "CE"]
+# All 27 states: enough new questions for the whole test. With 12, they ran out after 4 minutes and
+# every later question came from the cache, so the cache-hit rate looked better than it is.
+STATES = ["AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA", "PB", "PE",
+          "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO"]
 TEMPLATES = [
     "How many orders were placed by customers from {state} in {year}?",                        # easy
     "What was the total revenue from customers in {state} in {year}?",                         # hard

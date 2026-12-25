@@ -73,3 +73,19 @@ def test_pii_check_does_not_leak_open_files():
     with ThreadPoolExecutor(4) as pool:           # the API answers in several threads
         list(pool.map(lambda i: redact(f"id {i} 1234567890"), range(40)))
     assert len(os.listdir("/proc/self/fd")) - before < 10
+
+
+def test_pii_model_is_loaded_before_the_first_visitor(monkeypatch):
+    """Found by the load test: 10 first visitors at once loaded 10 copies of the model."""
+    import asyncio
+
+    from app import main
+    from app.graph import output_guard as guard, schema
+
+    monkeypatch.setattr(schema, "allowed_tables", lambda: set())       # no database needed here
+    guard._pii_guard.cache_clear()
+
+    async def start_the_app() -> int:
+        async with main.lifespan(main.app):
+            return guard._pii_guard.cache_info().currsize
+    assert asyncio.run(start_the_app()) == 1

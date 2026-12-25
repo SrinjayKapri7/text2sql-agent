@@ -10,8 +10,12 @@ from app.core.config import get_settings
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.graph.output_guard import redact
     from app.graph.schema import allowed_tables
     allowed_tables()          # warm the schema cache (also fails fast if the DB is down)
+    # Load the PII model once, before the first visitor. Without this, 10 people asking right after a
+    # start loaded 10 copies at the same time: memory full, first answers 30 s instead of 6 s.
+    redact("warm up 1234567890")
     yield
     from app.db.audit import close_audit_pool
     from app.db.pool import close_pool
