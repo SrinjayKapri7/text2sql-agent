@@ -52,6 +52,10 @@ def retrieve_tables(question: str, k: int = TOP_K) -> list[str]:
     # orders links customers to items/payments/reviews → add it if 2+ tables
     if len(tables) >= 2 and "orders" not in tables:
         tables.append("orders")
+    # The state and city of an order, payment or review are in customers. "orders from GO" doesn't say
+    # "customer", so the search can miss it. Only a candidate: the picker still decides.
+    if "orders" in tables and "customers" not in tables:
+        tables.append("customers")
     return tables
 
 

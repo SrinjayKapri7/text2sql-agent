@@ -1,6 +1,8 @@
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
+import pytest
 
 from app.graph.nodes import output_guard
 from app.graph.output_guard import MAX_ROWS, redact, scan_output
@@ -61,3 +63,13 @@ def test_redaction_is_audited():
             "SELECT status FROM audit.query_log WHERE user_id = 'e2e-redact' ORDER BY id DESC LIMIT 1"
         ).fetchone()[0]
     assert status == "redacted"
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="counts open files the Linux way")
+def test_pii_check_does_not_leak_open_files():
+    """Found by the load test: every check left 5 files open, until the API could open no more."""
+    redact("warm up 1234567890")
+    before = len(os.listdir("/proc/self/fd"))
+    with ThreadPoolExecutor(4) as pool:           # the API answers in several threads
+        list(pool.map(lambda i: redact(f"id {i} 1234567890"), range(40)))
+    assert len(os.listdir("/proc/self/fd")) - before < 10

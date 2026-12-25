@@ -31,3 +31,20 @@ def test_relevant_schema_hides_sensitive_columns():
 def test_agent_ro_cannot_write_rag():
     with pytest.raises(psycopg.Error):
         run_query("DELETE FROM rag.schema_docs")
+
+
+def test_customers_is_always_a_candidate_next_to_orders(monkeypatch):
+    """"orders from GO" doesn't say 'customer', but the state is in customers."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from app.graph import retriever
+
+    found = SimpleNamespace(execute=lambda *a: SimpleNamespace(
+        fetchall=lambda: [("order_reviews",), ("orders",), ("order_reviews",)]))
+    monkeypatch.setattr(retriever, "embed_query", lambda q: [0.0])
+    monkeypatch.setattr(retriever, "get_pool",
+                        lambda: SimpleNamespace(connection=lambda: nullcontext(found)))
+    monkeypatch.setattr(retriever, "allowed_tables", lambda: {"orders", "order_reviews", "customers"})
+    assert set(retrieve_tables("average review score of orders from GO")) == {
+        "orders", "order_reviews", "customers"}

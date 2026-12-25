@@ -1,12 +1,18 @@
 """Output guardrail: last check before results reach the user.
 Guardrails AI DetectPII (Presidio, runs locally) + regex for Brazilian formats,
 sensitive-column drop, row cap."""
+import os
 import re
 from functools import lru_cache
 from typing import Any
 
 from guardrails import Guard
 from guardrails_ai.detect_pii import DetectPII
+
+# Guardrails' default (async) mode opens a new event loop for every check on Linux and never closes it:
+# 5 open files each, so the API ran out of files after ~200 checks. We have one validator, so running
+# it directly gives the same result. Set in code, so no server can forget it.
+os.environ["GUARDRAILS_RUN_SYNC"] = "true"
 
 MAX_ROWS = 100
 PII_ENTITIES = ["EMAIL_ADDRESS", "PHONE_NUMBER", "CREDIT_CARD"]

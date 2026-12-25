@@ -25,3 +25,13 @@ def test_picker_category_revenue():
 def test_picker_only_returns_real_views():
     from app.graph.schema import allowed_tables
     assert picked("Average review score per month") <= allowed_tables()
+
+
+@pytest.mark.parametrize("question, needed", [        # these failed in the first load test
+    ("What was the average review score of orders from GO in 2018?", {"order_reviews", "customers"}),
+    ("What was the average review score of orders from RJ in 2017?", {"order_reviews", "customers"}),
+    ("Which 3 product categories sold the most items to customers in MG in 2018?",
+     {"products", "order_items", "customers"}),
+])
+def test_picker_keeps_the_table_with_the_state(question, needed):
+    assert needed <= picked(question)

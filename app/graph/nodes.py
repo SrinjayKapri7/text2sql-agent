@@ -39,7 +39,19 @@ def _llm(model: str):
 
 
 def generate_sql(state: AgentState) -> dict:
-    tables = state.get("tables")
+    out = _write_sql(state, state.get("tables"))
+    update = {"error": None, "attempts": state.get("attempts", 0) + 1}
+    if not out.sql.strip() and state.get("tables"):
+        # Empty = "not possible with these tables". Maybe the picker left one out → once more with all.
+        everything = sorted(allowed_tables())
+        if set(state["tables"]) != set(everything):
+            log.warning("empty SQL with tables %s: trying again with all tables", state["tables"])
+            out = _write_sql(state, everything)
+            update["tables"] = everything
+    return {**update, "sql": out.sql}
+
+
+def _write_sql(state: AgentState, tables: list[str] | None) -> SQLOutput:
     schema = schema_for_tables(tables) if tables else get_schema_text()
     examples = get_examples(state["question"])
     prompt = get_prompt("sql-generator", schema=schema, examples=examples)
@@ -53,9 +65,8 @@ def generate_sql(state: AgentState) -> dict:
         )
 
     model = state.get("model") or get_settings().openai_model
-    out: SQLOutput = _llm(model).invoke(
+    return _llm(model).invoke(
         [("system", prompt.text), ("human", user)], config=prompt.config)
-    return {"sql": out.sql, "error": None, "attempts": state.get("attempts", 0) + 1}
 
 
 def validate(state: AgentState) -> dict:
