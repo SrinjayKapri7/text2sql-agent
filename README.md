@@ -4,11 +4,16 @@ Ask a company database questions in plain English and get the answer, a chart an
 Built so that non-technical people can use it on real data **without** being able to see, change or
 break anything they shouldn't.
 
+**[Live demo](https://text2sql-agent-topaz.vercel.app)** (sign in with Google; visitors see three states: SP, RJ, MG)
+
 | | Result | How it is measured |
 |---|---|---|
 | Accuracy | **30 / 30** questions correct | results compared with hand-checked SQL, on every push |
 | Security | **11 / 11** attacks blocked | red-team set, on every push |
-| Average answer time | 6.5 s | full agent, no cache, during the accuracy run |
+| Speed with 10 users at once | **5.6 s** (p50), **8.1 s** (p95) | full agent, load test on the live server |
+| Speed from the cache | 1.2 s (p50), 2.4 s (p95) | same load test |
+| Errors under load | **0 of 199** requests | same load test |
+| Cost | about $0.0003 per question | real token usage, cached answers included |
 
 **Stack:** Next.js · FastAPI · LangGraph · PostgreSQL + pgvector · Redis · OpenAI · Langfuse · Docker ·
 GitHub Actions · AWS EC2 · Vercel
@@ -111,6 +116,24 @@ What the evaluation found before users did:
   query 3.6× faster, with the 5 s timeout unchanged.
 - **Two gaps in my own prompts.** A model switch dropped accuracy to 28/30. One table description pointed
   to the wrong column and one example rounded too much. With both fixed it was 30/30 again.
+
+## Load test
+
+[Locust](loadtest/locustfile.py) against the live API: 10 simulated users for 5 minutes, each waiting 5 to 15 s
+between questions. About 30% of the questions come from a small popular set and 70% are new. That mix is an
+assumption, and the cache-hit rate (23% here) depends on it. Only standalone questions; follow-ups need up to
+two more LLM calls. Server: one AWS t3.small (2 vCPU, 2 GB).
+
+The first run failed on 92 of 233 requests. What it found, and unit tests and the evaluation had not:
+
+- **A file leak in a library.** On Linux, the PII check opened a new event loop per call and never closed it,
+  until the API had no open files left. Fixed with the library's synchronous mode, plus a test that counts
+  open files.
+- **A missing table.** "Average review score of orders from GO" needs the customers table for the state, but
+  the table picker left it out. It is now always offered next to orders, and an empty answer gets one more try
+  with all tables.
+- **A slow start.** The first 10 visitors after a deploy each loaded their own copy of the PII model, and p95
+  was 32 s. The model is now loaded once, before the first request.
 
 ## Run it
 
